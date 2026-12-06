@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'family_controller.dart';
 import 'family_models.dart';
 import 'models.dart';
+import 'gallery_style.dart';
 
 /// 档案草稿由弹窗管理，关闭动画结束后再释放输入控制器。
 class BabyProfileDialog extends StatefulWidget {
@@ -102,13 +103,15 @@ class _BabyProfileDialogState extends State<BabyProfileDialog> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('自动整理相同人物'),
-            subtitle: const Text('选定参考人脸后在本机离线匹配。较弱匹配由你确认。'),
+            subtitle: const Text(
+              '在本机离线匹配。建议至少选择两张不同照片中的宝宝人脸；单张参考的匹配需人工确认。',
+            ),
             value: auto,
             onChanged: saving ? null : (value) => setState(() => auto = value),
           ),
           if (saving) const LinearProgressIndicator(minHeight: 2),
           if (failure.isNotEmpty)
-            Text(failure, style: const TextStyle(color: Colors.deepOrange)),
+            Text(failure, style: const TextStyle(color: galleryError)),
         ],
       ),
     ),

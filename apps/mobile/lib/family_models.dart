@@ -134,7 +134,8 @@ double cosineSimilarity(List<double> left, List<double> right) {
     rightNorm += right[index] * right[index];
   }
   if (leftNorm <= 0 || rightNorm <= 0) return -1;
-  return (product / sqrt(leftNorm * rightNorm)).clamp(-1.0, 1.0);
+  final similarity = product / sqrt(leftNorm * rightNorm);
+  return similarity.isFinite ? similarity.clamp(-1.0, 1.0) : -1;
 }
 
 /// 高置信自动归类，较弱匹配留给用户确认；不改变用户手动决定。

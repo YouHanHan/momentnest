@@ -48,7 +48,8 @@ class ReceiverApi {
         .openUrl(method, uri)
         .timeout(const Duration(seconds: 10));
     request.followRedirects = false;
-    request.persistentConnection = false;
+    request.persistentConnection =
+        method == 'POST' && uri.path == '/v1/assets/check';
     if (token != null) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
     }

@@ -8,7 +8,13 @@ import 'package:momentnest_mobile/transfer_controller.dart';
 /// 页面测试只操作合成记录，不读取系统相册或建立网络连接。
 class BabyPageController extends FamilyController {
   BabyPageController(super.transfer);
-  int scans = 0, pauses = 0;
+  int scans = 0, pauses = 0, rematches = 0;
+
+  @override
+  Future<void> rematchCached() async {
+    rematches++;
+    changed();
+  }
 
   @override
   Future<void> scan({bool requestPermission = true}) async {
@@ -101,7 +107,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('主视图只显示成长与待确认，工具筛选和全部媒体仍可用', (tester) async {
+  testWidgets('默认混排明确包含疑似，已加入与待核对筛选保持独立', (tester) async {
     final baby = profile('baby', '小满', references: true);
     model.babies[baby.id] = baby;
     model.activeBaby = baby.id;
@@ -121,11 +127,24 @@ void main() {
         'origin': 'manual',
       };
     }
+    model.assets['unmatched'] = FamilyAsset({
+      'id': 'unmatched',
+      '_localId': 'unmatched',
+      'date': '2024-03-01',
+      'dateConfirmed': true,
+      'faceState': 'done',
+    });
     await mount(tester);
     expect(find.text('小满'), findsOneWidget);
     expect(find.text('成长相册'), findsOneWidget);
     expect(find.byKey(const ValueKey('baby-media-photo')), findsOneWidget);
     expect(find.byKey(const ValueKey('baby-media-video')), findsOneWidget);
+    expect(find.byKey(const ValueKey('baby-media-unmatched')), findsNothing);
+    expect(find.text('全部（含疑似）'), findsOneWidget);
+    expect(
+      find.byTooltip('这里同时展示已加入和疑似。疑似尚未确认，确认后才加入宝宝相册。'),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('baby-edit-profile')), findsOneWidget);
     expect(find.byKey(const ValueKey('baby-avatar')), findsOneWidget);
     expect(
@@ -137,15 +156,36 @@ void main() {
     );
     expect(find.text('全部已整理媒体'), findsNothing);
     expect(find.byType(InkWell), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('baby-filter-included')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('baby-media-photo')), findsOneWidget);
+    expect(find.byKey(const ValueKey('baby-media-video')), findsNothing);
+    expect(
+      find.byTooltip('已加入包括人工确认和自动匹配。疑似尚未确认，确认后才加入宝宝相册。'),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('baby-candidates')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('baby-media-photo')), findsNothing);
+    expect(find.byTooltip('疑似尚未确认，确认后才加入宝宝相册。'), findsOneWidget);
     expect(find.byIcon(Icons.videocam), findsOneWidget);
     expect(find.text('01:12'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('baby-filter-review')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('baby-media-unmatched')), findsOneWidget);
+    expect(find.byKey(const ValueKey('baby-media-photo')), findsNothing);
+    expect(find.byKey(const ValueKey('baby-media-video')), findsNothing);
+    expect(
+      find.text('尚无可靠匹配证据，请人工核对。'),
+      findsOneWidget,
+    );
     await tools(tester);
+    await tester.ensureVisible(find.text('全部已整理媒体'));
     await tester.tap(find.text('全部已整理媒体'));
     await tester.pumpAndSettle();
     expect(find.text('全部已整理媒体'), findsOneWidget);
     await tools(tester);
+    await tester.ensureVisible(find.text('媒体类型'));
     await tester.tap(find.text('媒体类型'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('照片'));
@@ -184,6 +224,10 @@ void main() {
     await tester.tap(find.text('管理人脸参考'));
     await tester.pumpAndSettle();
     expect(find.text('已选 1 个本机参考。'), findsOneWidget);
+    expect(
+      find.text('建议至少选择两张不同照片中的宝宝人脸。只有一张参考时，仅较强匹配保留为疑似，仍需人工确认。'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('移除参考关联'));
     await tester.pumpAndSettle();
     expect(baby.references, isEmpty);
@@ -268,6 +312,10 @@ void main() {
     await mount(tester);
     await tester.tap(find.byKey(const ValueKey('baby-edit-profile')));
     await tester.pumpAndSettle();
+    expect(
+      find.text('在本机离线匹配。建议至少选择两张不同照片中的宝宝人脸；单张参考的匹配需人工确认。'),
+      findsOneWidget,
+    );
     await tester.enterText(find.byType(TextField), '');
     await tester.tap(find.text('保存档案'));
     await tester.pumpAndSettle();
@@ -279,6 +327,58 @@ void main() {
     expect(find.text('编辑宝宝档案'), findsNothing);
     expect(model.babies['baby']!.name, '小雨');
     expect(model.scans, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('缓存重匹配入口不启动原图整理，整理或匹配中禁用', (tester) async {
+    model.babies['baby'] = profile('baby', '小满');
+    model.activeBaby = 'baby';
+    await mount(tester);
+    await tools(tester);
+    final rematch = find.byKey(const ValueKey('baby-rematch-cached'));
+    expect(tester.widget<ListTile>(rematch).onTap, isNotNull);
+    await tester.tap(rematch);
+    await tester.pumpAndSettle();
+    expect(model.rematches, 1);
+    expect(model.scans, 0);
+    await tools(tester);
+    model.scanning = true;
+    model.changed();
+    await tester.pump();
+    expect(tester.widget<ListTile>(rematch).onTap, isNull);
+    model.scanning = false;
+    model.matching = true;
+    model.changed();
+    await tester.pump();
+    expect(tester.widget<ListTile>(rematch).onTap, isNull);
+    model.matching = false;
+    model.changed();
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(rematch).onTap, isNotNull);
+    expect(model.rematches, 1);
+    expect(model.scans, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄屏大字体可滚动选择待核对，结果说明完整换行', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    model.babies['baby'] = profile('baby', '小满');
+    model.activeBaby = 'baby';
+    await mount(tester);
+    expect(find.text('全部（含疑似）'), findsOneWidget);
+    final review = find.byKey(const ValueKey('baby-filter-review'));
+    await tester.ensureVisible(review);
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('尚无可靠匹配证据，请人工核对。'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }

@@ -18,6 +18,8 @@ import 'system_gallery_screen.dart';
 import 'transfer_batch_screen.dart';
 import 'gallery_style.dart';
 import 'gallery_backup_controller.dart';
+import 'app_update.dart';
+import 'app_update_screen.dart';
 
 /// 承载开发初期的空状态和归档偏好；不产生模拟上传记录。
 class HomeScreen extends StatefulWidget {
@@ -26,10 +28,12 @@ class HomeScreen extends StatefulWidget {
     this.controller,
     this.familyController,
     this.galleryController,
+    this.updateController,
   });
   final TransferController? controller;
   final FamilyController? familyController;
   final SystemGalleryController? galleryController;
+  final AppUpdateController? updateController;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -39,7 +43,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final family = widget.familyController ?? FamilyController(model);
   late final gallery = widget.galleryController ?? SystemGalleryController();
   late final backup = GalleryBackupController(gallery, model);
+  late final updates =
+      widget.updateController ?? AppUpdateController(store: model.store);
   late final previewChanges = Listenable.merge([model, family, backup]);
+  // 复用宝宝页实例，核对进度不触发隐藏相册的筛选和排序；宝宝记录变化仍实时刷新。
+  late final Widget _babyPage = ListenableBuilder(
+    listenable: family,
+    builder: (_, _) => family.ready
+        ? BabyScreen(
+            controller: family,
+            onTransfer: uploadFamily,
+            onChooseMedia: () => selectPage(0),
+            onChooseReference: chooseReference,
+          )
+        : Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                family.notice.isEmpty ? '正在读取宝宝记录…' : family.notice,
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+  );
   int page = 0;
   bool _babyScanStarted = false, _backupOpen = false, _referenceOpen = false;
   bool _selectingGallery = false, _galleryRefreshPending = false;
@@ -71,6 +97,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // 本地宝宝记录独立恢复，离线电脑的重连不阻塞相册和档案编辑。
     await Future.wait([model.initialize(), family.initialize()]);
     if (mounted && page == 1) startBabyScan();
+    if (mounted) unawaited(checkAppUpdate());
+  }
+
+  /// 自动检查只提示新版本，下载与安装均由用户主动进入更新页。
+  Future<void> checkAppUpdate() async {
+    if (!await updates.check(automatic: true) || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('发现拾光匣新版本 ${updates.available!.versionName}'),
+        duration: const Duration(seconds: 10),
+        action: SnackBarAction(label: '查看', onPressed: openAppUpdate),
+      ),
+    );
+  }
+
+  void openAppUpdate() {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AppUpdateScreen(
+          controller: updates,
+          installationAllowed: () =>
+              !model.running && !model.busy && !family.scanning,
+        ),
+      ),
+    );
   }
 
   void refresh() {
@@ -87,6 +139,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     family.removeListener(refresh);
     gallery.removeListener(refresh);
     backup.dispose();
+    if (widget.updateController == null) updates.dispose();
     gallery.dispose();
     family.dispose();
     model.dispose();
@@ -672,24 +725,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     onSelectionChanged: gallerySelectionChanged,
                     onSettings: openSettings,
                   ),
-                  family.ready
-                      ? BabyScreen(
-                          controller: family,
-                          onTransfer: uploadFamily,
-                          onChooseMedia: () => selectPage(0),
-                          onChooseReference: chooseReference,
-                        )
-                      : Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              family.notice.isEmpty
-                                  ? '正在读取宝宝记录…'
-                                  : family.notice,
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ),
+                  _babyPage,
                   model.ready
                       ? tasksPage()
                       : Center(
@@ -738,7 +774,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             children: [
               Icon(
                 Icons.computer,
-                color: model.online ? Colors.green : Colors.grey,
+                color: model.online ? gallerySuccess : galleryMuted,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1007,7 +1043,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               children: [
                 Text(
                   '已备份 $backed',
-                  style: const TextStyle(color: Color(0xFF236239)),
+                  style: const TextStyle(color: gallerySuccess),
                 ),
                 Text('未备份 $pending'),
                 if (model.monthProgress.missing > 0)
@@ -1160,7 +1196,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           return Container(
             key: ValueKey('active-batch-card-${items[index].id}'),
             decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xFFE6EBE7)),
+              border: Border.all(color: galleryLine),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Column(
@@ -1196,7 +1232,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ? list
           : DecoratedSliver(
               decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xFFE6EBE7)),
+                border: Border.all(color: galleryLine),
                 borderRadius: BorderRadius.circular(8),
               ),
               sliver: list,
@@ -1224,7 +1260,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       Icon(
                         Icons.desktop_windows_outlined,
                         size: 36,
-                        color: model.online ? galleryGreen : galleryMuted,
+                        color: model.online ? galleryAccent : galleryMuted,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -1246,7 +1282,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   : '离线',
                               style: TextStyle(
                                 color: model.online
-                                    ? galleryGreen
+                                    ? galleryAccent
                                     : galleryMuted,
                                 fontSize: 12,
                               ),
@@ -1270,13 +1306,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   '查看',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: galleryGreen,
+                                    color: galleryAccent,
                                   ),
                                 ),
                                 const Icon(
                                   Icons.chevron_right,
                                   size: 18,
-                                  color: galleryGreen,
+                                  color: galleryAccent,
                                 ),
                               ],
                             ),
@@ -1455,6 +1491,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onPressed: () => PhotoManager.openSetting(),
         child: const Text('打开系统权限设置'),
       ),
+      const SizedBox(height: 20),
+      const Divider(),
+      AnimatedBuilder(
+        animation: updates,
+        builder: (context, _) => ListTile(
+          key: const ValueKey('app-update-settings'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.system_update_outlined),
+          title: const Text('应用更新'),
+          subtitle: Text(
+            updates.available != null
+                ? '发现新版本 ${updates.available!.versionName}'
+                : '自动检查新版本，也可手动检查',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: openAppUpdate,
+        ),
+      ),
     ],
   );
 }
@@ -1488,7 +1542,7 @@ class _PhotoTileState extends State<PhotoTile> {
     label: '${widget.asset.title ?? '照片'} ${widget.label}',
     selected: widget.selected,
     child: Material(
-      color: widget.selected ? const Color(0xFFF0D7C9) : Colors.white,
+      color: widget.selected ? gallerySelected : gallerySurface,
       borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1513,7 +1567,7 @@ class _PhotoTileState extends State<PhotoTile> {
                       widget.selected
                           ? Icons.check_circle
                           : Icons.radio_button_unchecked,
-                      color: widget.selected ? Colors.deepOrange : Colors.white,
+                      color: widget.selected ? galleryAccent : Colors.white,
                       shadows: const [Shadow(blurRadius: 3)],
                     ),
                   ),

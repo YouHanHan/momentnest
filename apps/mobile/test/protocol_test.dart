@@ -54,6 +54,30 @@ void main() {
         );
         final receiver = await api.request('GET', '/v1/receiver');
         expect(receiver['receiverId'], payload.receiverId);
+        for (var index = 0; index < 2; index++) {
+          final checked = await api.request(
+            'POST',
+            '/v1/assets/check',
+            json: {
+              'libraryId': ready['libraryId'],
+              'assets': [
+                {'hash': 'b' * 64, 'size': index + 1},
+              ],
+            },
+          );
+          expect((checked['results'] as List).single['size'], index + 1);
+        }
+        process.stdin.writeln(jsonEncode({'type': 'check-connections'}));
+        await process.stdin.flush();
+        expect(
+          await lines.moveNext().timeout(const Duration(seconds: 10)),
+          true,
+        );
+        expect(jsonDecode(lines.current), {
+          'checkRequests': 2,
+          'connections': 1,
+          'checksAuthenticated': true,
+        });
         final batch = await api.request(
           'POST',
           '/v1/batches',

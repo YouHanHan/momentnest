@@ -16,6 +16,7 @@ import 'package:momentnest_mobile/transfer_controller.dart';
 
 Json referenceFace(String id) => {
   'id': id,
+  'score': 0.95,
   'x': 0.1,
   'y': 0.1,
   'width': 0.3,

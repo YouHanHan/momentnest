@@ -42,7 +42,12 @@ async function fixture(detect?: (filename: string) => Promise<void>, autoMatch =
   store.put('familyAsset', { id: referenceId, hash: reference.hash, size: reference.size, filename: reference.filename, kind: 'photo', date: '2026-01-02', captureDate: '2026-01-02', creationDate: '2026-01-02', dateSource: 'capture', dateConfirmed: true, width: 80, height: 60, duration: 0, available: true, locations: [{ id: 'reference-location', libraryId, path: referencePath, relativePath: reference.filename, mtime: identity.mtime, source: 'phone', label: libraryId, available: true }], babyIds: [], personIds: [], favorite: false, faces: [], faceState: 'done', updatedAt: reference.savedAt })
   const face = { id: 'reference-face', assetId: referenceId, x: 0.1, y: 0.1, width: 0.4, height: 0.5, score: 0.95, embedding: [1, 0] }
   store.put('familyFace', face)
-  const baby: BabyProfile = { id: randomUUID(), name: '合成宝宝', birthday: '2026-01-01', autoMatch, referenceFaces: [{ assetId: referenceId, faceId: face.id }], updatedAt: reference.savedAt }
+  const independentReference = await sample('reference-independent.jpg', '#aa3355', otherId), independentId = `${independentReference.hash}-${independentReference.size}`
+  const independentPath = join(second, independentReference.filename), independentIdentity = await hashFile(independentPath)
+  store.put('familyAsset', { ...store.get<any>('familyAsset', referenceId), id: independentId, hash: independentReference.hash, size: independentReference.size, filename: independentReference.filename, locations: [{ id: 'independent-reference-location', libraryId: otherId, path: independentPath, relativePath: independentReference.filename, mtime: independentIdentity.mtime, source: 'phone', label: otherId, available: true }] })
+  const independentFace = { ...face, id: 'independent-reference-face', assetId: independentId }
+  store.put('familyFace', independentFace)
+  const baby: BabyProfile = { id: randomUUID(), name: '合成宝宝', birthday: '2026-01-01', autoMatch, referenceFaces: [{ assetId: referenceId, faceId: face.id }, { assetId: independentId, faceId: independentFace.id }], updatedAt: reference.savedAt }
   store.put('familyBaby', baby)
   const calls = new Map<string, number>()
   const engine = { async ready() { return { ready: true, error: '' } }, async detect(path: string) { const filename = basename(path); calls.set(filename, (calls.get(filename) ?? 0) + 1); await detect?.(filename); return [{ ...face, id: undefined }] } }

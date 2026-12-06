@@ -62,7 +62,10 @@ test('旧无脸补检限定授权范围、实际人脸记录与策略版本，�
   await oldPhoto(store, disabled, 'disabled.jpg', '#44aaaa')
   const normalFace = { ...detected()[0], id: 'normal-face', assetId: normal.id, personId: 'normal-person' }
   store.put('familyFace', normalFace); store.put('familyPerson', { id: 'normal-person', name: '已命名人物', embedding: [1, 0] })
-  const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2026-01-01', autoMatch: true, referenceFaces: [{ assetId: normal.id, faceId: normalFace.id }], updatedAt: new Date().toISOString() }
+  const independent = await oldPhoto(store, second, 'normal-reference.jpg', '#5566cc', { faceSupplementVersion: 1 })
+  const independentFace = { ...normalFace, id: 'independent-normal-face', assetId: independent.id }
+  store.put('familyFace', independentFace)
+  const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2026-01-01', autoMatch: true, referenceFaces: [{ assetId: normal.id, faceId: normalFace.id }, { assetId: independent.id, faceId: independentFace.id }], updatedAt: new Date().toISOString() }
   store.put('familyBaby', baby)
   const manualBaby = { ...baby, id: randomUUID(), name: '手动宝宝', autoMatch: false }
   store.put('familyBaby', manualBaby)

@@ -4,6 +4,10 @@
 
 **把家庭照片收好，让成长有迹可循。**
 
+![拾光匣：原图备份、成长相册、成长水印与本地整理](assets/promotion/momentnest-cream-apricot-poster.png)
+
+宣传图使用 AI 生成的虚构照片与界面示意，展示当前功能；实际界面截图见下方「界面演示」。
+
 拾光匣是一款面向家庭的本地照片与视频管理工具。它帮助你整理电脑图库、建立宝宝成长相册，并通过局域网将 Android 手机上的原文件备份到 Windows 电脑。
 
 相册与人脸辅助整理在本机运行。手机和电脑各自维护宝宝记录，电脑连接用于原文件上传和备份核对；当前不提供宝宝相册跨设备同步或从电脑下载原文件。
@@ -16,7 +20,11 @@
 | Android 8.0 / API 26 及以上 | Flutter 手机应用，APK 按版本、架构和签名类型区分 |
 | iOS、macOS、Linux | 尚未提供经过验收的发行版本 |
 
-源码仓库为 [YouHanHan/momentnest](https://github.com/YouHanHan/momentnest)，采用 [MIT 许可证](LICENSE)，访问范围以 GitHub 仓库设置为准。尚未发布 GitHub Release；发布后从 Releases 获取安装包，GitHub 自动生成的源码 ZIP 不包含可直接运行的 Windows 应用。源码版本以 [桌面配置](apps/desktop/package.json) 和 [手机配置](apps/mobile/pubspec.yaml) 为准，具体构建与设备验证见 [验收记录](docs/verification.md)。
+**下载与开始使用：**[正式安装包](https://github.com/YouHanHan/momentnest/releases/latest) · [中文上手说明](docs/quick-start.md) · [问题与建议](https://github.com/YouHanHan/momentnest/issues/new/choose)。Windows 常规安装选择 Setup.exe；Android 选择正式 release.apk，并核对支持的平台与架构。
+
+[0.4.41 桌面实际运行演示](https://github.com/YouHanHan/momentnest/releases/download/v0.4.41/MomentNest-0.4.41-actual-demo.mp4)使用打包程序、独立演示图库与虚构档案，展示图库、原图预览、宝宝相册和成长水印。宣传图仍为 AI 合成示意。
+
+源码仓库为 [YouHanHan/momentnest](https://github.com/YouHanHan/momentnest)，采用 [MIT 许可证](LICENSE)。安装包请从 Releases 已发布版本获取，GitHub 自动生成的 Source code ZIP 是开发源码，不包含可直接运行的 Windows 应用。源码版本以 [桌面配置](apps/desktop/package.json) 和 [手机配置](apps/mobile/pubspec.yaml) 为准，具体构建与设备验证见 [验收记录](docs/verification.md)。
 
 ## 可以做什么
 
@@ -25,6 +33,7 @@
 - **保存成长水印副本**：叠加成长年龄和拍摄日期，单张或批量导出新的 JPEG；日常预览开关沿用本机设置。
 - **传输完整原文件**：Android → Windows 局域网 HTTPS 上传，以完整 SHA-256 和大小核对，支持暂停、重试及断点接续。
 - **核实备份状态**：区分当前照片库的有效保存回执、其他历史目录已有文件、未传入与需补传；以接收端确认保存为成功依据。
+- **在手机内更新应用**：启动时每天最多检查一次新版本，也可在设置中手动检查；确认下载后校验安装包，再由 Android 系统确认覆盖安装。
 
 普通预览读取原文件，保留完整画面与比例；读取失败会明确提示。应用不提供删除照片或视频的能力，原文件、归档副本、水印副本和失败导出文件均保留。
 
@@ -32,23 +41,27 @@ Android 宝宝整理与上传核对的完整内容指纹改由原生工作线程
 
 ## 界面演示
 
-以下截图来自当前界面代码，使用合成图片、虚构档案与测试接口，不包含私人照片或配对信息。它们用于展示界面，不代表真机安装或实际人脸识别验收。生成方式见 [截图说明](docs/screenshots/README.md)。
+Windows 截图来自 0.4.41 打包程序的实际运行，使用 AI 生成的虚构宝宝照片、独立演示图库与虚构档案，通过真实 IPC 和本地数据库展示相册及成长水印。Android 截图来自当前界面代码与测试接口。图片不包含私人照片或配对信息，不代表物理手机安装或实际人脸识别准确率验收；早期截图生成方式见 [截图说明](docs/screenshots/README.md)。
 
 Windows 家庭图库：
 
-![Windows 家庭图库](docs/screenshots/desktop-library.png)
+![Windows 家庭图库：AI 虚构宝宝示例照片](https://github.com/YouHanHan/momentnest/releases/download/v0.4.41/MomentNest-actual-library.png)
 
 Windows 宝宝成长相册与水印：
 
-![Windows 宝宝成长相册](docs/screenshots/desktop-baby.png)
+![Windows 宝宝成长相册：AI 虚构宝宝示例照片](https://github.com/YouHanHan/momentnest/releases/download/v0.4.41/MomentNest-actual-growth.png)
+
+Windows 原图与成长水印预览：
+
+![Windows 原图与成长水印预览](https://github.com/YouHanHan/momentnest/releases/download/v0.4.41/MomentNest-actual-preview.png)
 
 Android 相册与宝宝相册：
 
-<img src="docs/screenshots/mobile-gallery.png" alt="Android 相册" width="260" /> <img src="docs/screenshots/mobile-baby.png" alt="Android 宝宝相册" width="260" />
+<img src="docs/screenshots/mobile-gallery-cream-apricot.png" alt="Android 相册" width="260" /> <img src="docs/screenshots/mobile-baby-cream-apricot.png" alt="Android 宝宝相册" width="260" />
 
 ## 第一次使用
 
-1. 解压完整 Windows 程序目录，运行其中的 EXE。在电脑上登记照片库，并选择新照片保存位置。
+1. 运行 Windows 安装程序，或解压完整便携目录并运行其中的 EXE。在电脑上登记照片库，并选择新照片保存位置。
 2. 安装适合手机架构与现有签名身份的 APK，授权需要访问的相册。将手机和电脑连接到同一个 IPv4 子网的普通局域网。
 3. 在电脑显示配对二维码，手机扫码或粘贴配对信息。选择照片或按月备份，核对目标与日期归档规则后开始上传；收到保存回执后才算完成。
 4. 需要成长相册时，在各自设备建立宝宝档案并选定参考人脸。检查疑似与待核对结果，再制作需要的水印副本。
@@ -61,11 +74,13 @@ MomentNest 使用独立 Android 应用标识 `dev.momentnest.app`、正式证书
 
 当前 APK 按新应用安装，不承接其他应用身份的旧记录。正式版与调试版签名不同，后续升级使用相同渠道及证书。详见 [品牌与应用身份](docs/branding.md)。
 
+首次接入应用内更新，需要手动安装一次带更新功能的新版 APK。后续在手机设置中检查更新，正常覆盖安装保留本机宝宝档案、配对、任务和设置；不要卸载或清除数据。首次安装更新包时，Android 可能要求允许拾光匣安装应用，仍需在系统安装界面确认，不承诺所有手机都能静默升级。
+
 ## 当前限制
 
 - 人脸查找是辅助结果，不能保证全部识别正确；人工加入和排除优先。
 - 后台同步与人脸整理受 Android 配额、手机省电策略和可用网络限制；系统强制停止后保留已保存进度，打开应用后继续，不承诺永久保活。
-- 不提供云账号、公网中转、自动更新或宝宝相册跨设备同步。
+- 不提供云账号、公网照片中转或宝宝相册跨设备同步；Windows 暂无自动更新。Android 检查和下载安装更新需要可访问 GitHub 的互联网连接，离线不影响本地相册。
 - 视频支持原文件传输和平台可解码的预览，当前不导出视频成长水印。
 - HEIC 与特殊视频编码的预览受平台解码能力影响，失败时不会用缩略图代替原图。
 - 单个网络传输文件上限为 2 GiB；历史目录匹配不代表当前目标库已经保存。
@@ -78,12 +93,15 @@ MomentNest 使用独立 Android 应用标识 `dev.momentnest.app`、正式证书
 ```powershell
 npm.cmd ci
 npm.cmd run models:setup
+npm.cmd run media:build -- -Python <Python可执行文件路径> -Jobs 2
 npm.cmd run dev
 ```
 
-手机开发先执行 `npm.cmd run mobile:deps`，再执行 `npm.cmd run mobile:dev`。模型版本、大小及 SHA-256 固定在仓库清单中，准备脚本不会自动更新模型或许可文件。环境基线、模块边界和首次构建检查见 [开发说明](docs/development.md)。
+桌面媒体工具首次需要 Python 3，从固定源码编译；编译器等工具只准备到项目缓存，内存较少时使用 `-Jobs 1`。手机开发先执行 `npm.cmd run mobile:deps`，再执行 `npm.cmd run mobile:dev`，不需要构建 Windows 媒体工具。模型版本、大小及 SHA-256 固定在仓库清单中，准备脚本不会自动更新模型或许可文件。环境基线、模块边界和首次构建检查见 [开发说明](docs/development.md)。
 
-交付打包使用 `npm.cmd run desktop:package` 与 `npm.cmd run mobile:apk:all`，自动递增补丁版本；同轮调试和正式 APK 共用版本及构建号。旧包保留，不通过改文件名冒充新版本。向他人分发安装包前，须完成 [二进制发行许可核查](docs/binary-distribution.md)，当前 FFmpeg / ffprobe 的对应源码资料尚未补齐。
+交付打包使用 `npm.cmd run desktop:package` 与 `npm.cmd run mobile:apk:all`，自动递增补丁版本；同轮调试和正式 APK 共用版本及构建号。旧包保留，不通过改文件名冒充新版本。Windows 打包校验新媒体工具及完整对应源码，将源码 ZIP 放在便携目录旁；对外分发时同一 Release 同时提供程序和源码资料，具体要求见 [二进制发行许可核查](docs/binary-distribution.md)。
+
+Android 应用内更新读取 GitHub Releases 的最新正式发行，只选择与当前安装架构及签名渠道一致的 APK。后续发布继续沿用统一入口生成的 APK 文件名，并确保 GitHub 资产提供有效的 SHA-256 digest；应用以 APK 的实际版本码判断更新，不以桌面 Release 标签代替手机版本。
 
 ## 文档
 

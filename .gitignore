@@ -62,3 +62,6 @@ models/*.onnx
 *.pem
 *.apk
 *.aab
+
+# 本机发布操作回执可能包含已登录账号信息，不作为项目素材提交。
+/assets/promotion/xiaohongshu-2026-10-24/draft-saved.jpg

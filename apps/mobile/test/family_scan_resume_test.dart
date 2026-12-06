@@ -553,6 +553,11 @@ void main() {
       'faces': [
         {
           'id': 'face',
+          'score': 0.95,
+          'x': 0.1,
+          'y': 0.1,
+          'width': 0.3,
+          'height': 0.3,
           'embedding': List<double>.generate(128, (i) => i == 0 ? 1 : 0),
         },
       ],

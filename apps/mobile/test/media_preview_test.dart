@@ -23,6 +23,7 @@ class PreviewController extends FamilyController {
 
 Json face(String id) => {
   'id': id,
+  'score': 0.95,
   'x': 0.1,
   'y': 0.1,
   'width': 0.3,
@@ -41,7 +42,9 @@ BabyProfile baby() => BabyProfile({
 void main() {
   late File photo;
   setUp(() async {
-    final directory = await Directory.systemTemp.createTemp('momentnest-widget-');
+    final directory = await Directory.systemTemp.createTemp(
+      'momentnest-widget-',
+    );
     photo = File('${directory.path}/pixel.png');
     await photo.writeAsBytes(
       base64Decode(

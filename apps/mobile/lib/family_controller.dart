@@ -56,6 +56,8 @@ class FamilyController extends ChangeNotifier {
   Future<void>? _initialization;
   Timer? _scanNotification;
   Future<void>? _scanTask, _scanSave;
+  Future<void>? _matchTask;
+  bool _rematchAgain = false;
   bool _foreground = true, _resumeScan = false;
   String _scanMode = 'scan';
   final List<String> _retryPending = [];
@@ -701,9 +703,48 @@ class FamilyController extends ChangeNotifier {
   /// 选脸、保存和参考计数共用有效特征规则，拒绝空值、零向量和非有限数。
   bool canReferenceFace(Json face) {
     final embedding = _embedding(face);
-    return embedding.length == 128 &&
+    final score = face['score'];
+    final bounds = [face['x'], face['y'], face['width'], face['height']];
+    if (score is! num ||
+        !score.isFinite ||
+        score < 0.5 ||
+        bounds.any((value) => value is! num || !value.isFinite)) {
+      return false;
+    }
+    final x = (face['x'] as num).toDouble(), y = (face['y'] as num).toDouble();
+    final width = (face['width'] as num).toDouble(),
+        height = (face['height'] as num).toDouble();
+    return x >= 0 &&
+        y >= 0 &&
+        width > 0 &&
+        height > 0 &&
+        x + width <= 1.000001 &&
+        y + height <= 1.000001 &&
+        embedding.length == 128 &&
         embedding.every((value) => value.isFinite) &&
         embedding.any((value) => value != 0);
+  }
+
+  /// 参考必须仍属本机有效媒体；对该宝宝人工排除的内容不能继续充当正参考。
+  List<({String assetId, Json face})> _validReferenceFaces(BabyProfile baby) {
+    final faces = <({String assetId, Json face})>[];
+    for (final reference in baby.references) {
+      final original = assets[reference['assetId']];
+      final decision = decisions['${baby.id}:${reference['assetId']}'];
+      if (original == null ||
+          !isLocalAsset(original) ||
+          (decision?['origin'] == 'manual' &&
+              decision?['state'] == 'excluded')) {
+        continue;
+      }
+      final face = original.faces
+          .where((face) => face['id'] == reference['faceId'])
+          .firstOrNull;
+      if (face != null && canReferenceFace(face)) {
+        faces.add((assetId: original.id, face: face));
+      }
+    }
+    return faces;
   }
 
   /// 手工加入和排除有最高优先级，识别只能更新自身产生的归类记录。
@@ -712,40 +753,63 @@ class FamilyController extends ChangeNotifier {
     for (final baby in babies.values) {
       final key = '${baby.id}:${asset.id}';
       if (decisions[key]?['origin'] == 'manual') continue;
-      if (!baby.autoMatch) {
-        final previous = decisions[key];
-        if (previous?['origin'] == 'recognition' &&
-            previous?['state'] == 'included') {
-          decisions[key] = {
-            ...previous!,
-            'state': 'candidate',
-            'updatedAt': DateTime.now().toUtc().toIso8601String(),
-          };
-        }
+      final references = _validReferenceFaces(baby);
+      if (references.isEmpty) {
+        if (decisions[key]?['origin'] == 'recognition') decisions.remove(key);
         continue;
       }
-      final references = <List<double>>[];
-      for (final reference in baby.references) {
-        final original = assets[reference['assetId']];
-        final face = original?.faces
-            .where((face) => face['id'] == reference['faceId'])
-            .firstOrNull;
-        if (original != null &&
-            isLocalAsset(original) &&
-            face != null &&
-            canReferenceFace(face)) {
-          references.add(_embedding(face));
-        }
-      }
-      if (references.isEmpty) continue;
       var score = -1.0;
+      var candidate = false, automatic = false;
       for (final face in asset.faces) {
+        if (!canReferenceFace(face)) continue;
+        // 每张目标脸分别计票，同一参考照片的多脸或视频多帧只贡献一份支持。
+        final supported = <String, ({double score, double automaticScore})>{};
         for (final reference in references) {
-          final similarity = cosineSimilarity(_embedding(face), reference);
+          final similarity = cosineSimilarity(
+            _embedding(face),
+            _embedding(reference.face),
+          );
+          final previous =
+              supported[reference.assetId] ??
+              (score: -1.0, automaticScore: -1.0);
+          supported[reference.assetId] = (
+            score: similarity > previous.score ? similarity : previous.score,
+            automaticScore:
+                reference.face['reviewRequired'] != true &&
+                    similarity > previous.automaticScore
+                ? similarity
+                : previous.automaticScore,
+          );
           if (similarity > score) score = similarity;
         }
+        final evidence = supported.values;
+        candidate =
+            candidate ||
+            evidence.any(
+              (item) => recognitionState(item.score) == 'included',
+            ) ||
+            evidence
+                    .where((item) => recognitionState(item.score) != null)
+                    .length >=
+                2;
+        automatic =
+            automatic ||
+            (face['reviewRequired'] != true &&
+                evidence
+                        .where(
+                          (item) =>
+                              recognitionState(item.automaticScore) ==
+                              'included',
+                        )
+                        .length >=
+                    2);
       }
-      final state = recognitionState(score);
+      // 待复核人脸保留候选，不因单次高相似自动确认归属。
+      final state = baby.autoMatch && automatic
+          ? 'included'
+          : candidate
+          ? 'candidate'
+          : null;
       if (state == null) {
         decisions.remove(key);
         continue;
@@ -794,8 +858,9 @@ class FamilyController extends ChangeNotifier {
     activeBaby = baby.id;
     if (previous == null || previous.autoMatch != autoMatch) {
       await rematchCached();
+    } else {
+      await persist();
     }
-    await persist();
     changed();
   }
 
@@ -821,9 +886,8 @@ class FamilyController extends ChangeNotifier {
     references.add({'assetId': asset.id, 'faceId': face['id']});
     baby.data['referenceFaces'] = references;
     baby.data['updatedAt'] = DateTime.now().toUtc().toIso8601String();
-    await decide(baby.id, asset.id, 'included');
+    _recordManualDecision(baby.id, asset.id, 'included');
     await rematchCached();
-    await persist();
     changed();
   }
 
@@ -855,12 +919,28 @@ class FamilyController extends ChangeNotifier {
           value['babyId'] == baby.id && value['origin'] == 'recognition',
     );
     await rematchCached();
-    await persist();
     changed();
   }
 
   /// 手工修正记录独立于识别置信度，并可同步到电脑。
   Future<void> decide(String baby, String asset, String state) async {
+    final profile = babies[baby];
+    final wasReference =
+        profile != null &&
+        _validReferenceFaces(profile).any((value) => value.assetId == asset);
+    _recordManualDecision(baby, asset, state);
+    final isReference =
+        profile != null &&
+        _validReferenceFaces(profile).any((value) => value.assetId == asset);
+    if (wasReference != isReference) {
+      await rematchCached();
+    } else {
+      await persist();
+    }
+    changed();
+  }
+
+  void _recordManualDecision(String baby, String asset, String state) {
     if (!['included', 'excluded', 'candidate'].contains(state)) {
       throw StateError('宝宝归类状态无效。');
     }
@@ -873,8 +953,6 @@ class FamilyController extends ChangeNotifier {
       'origin': 'manual',
       'updatedAt': DateTime.now().toUtc().toIso8601String(),
     };
-    await persist();
-    changed();
   }
 
   String? decision(String baby, String asset) =>
@@ -886,14 +964,7 @@ class FamilyController extends ChangeNotifier {
 
   /// 参考只根据有效缓存特征计数，失去原文件不会凭空产生新特征。
   int validReferenceCount(BabyProfile baby) =>
-      baby.references.where((reference) {
-        final original = assets[reference['assetId']];
-        if (original == null || !isLocalAsset(original)) return false;
-        final face = original.faces
-            .where((face) => face['id'] == reference['faceId'])
-            .firstOrNull;
-        return face != null && canReferenceFace(face);
-      }).length;
+      _validReferenceFaces(baby).length;
 
   /// 保存头像只使用系统选图返回的本机副本，不参与识别及跨端同步。
   Future<void> chooseAvatar(BabyProfile baby) async {
@@ -905,8 +976,10 @@ class FamilyController extends ChangeNotifier {
   }
 
   /// 缓存匹配分段让出界面线程，归属确认与参考选择保持独立。
-  Future<void> rematchCached() async {
-    if (matching) throw StateError('正在更新匹配，请稍后再试。');
+  Future<void> rematchCached() {
+    if (_disposed) return Future.value();
+    _rematchAgain = true;
+    if (_matchTask != null) return _matchTask!;
     matching = true;
     final before = decisions.entries
         .where(
@@ -916,31 +989,45 @@ class FamilyController extends ChangeNotifier {
         )
         .map((entry) => entry.key)
         .toSet();
-    final cached = localAssets.toList();
-    try {
-      for (var index = 0; index < cached.length; index++) {
-        if (_disposed) return;
-        classify(cached[index]);
-        if (index % 40 == 0) {
-          matchProgress = '更新缓存匹配 ${index + 1} / ${cached.length}';
-          changed();
-          await Future<void>.delayed(Duration.zero);
-        }
+    final task = Future<void>.microtask(() async {
+      var total = 0;
+      try {
+        do {
+          _rematchAgain = false;
+          final cached = localAssets.toList();
+          total = cached.length;
+          for (var index = 0; index < cached.length; index++) {
+            if (_disposed) return;
+            if (_rematchAgain) break;
+            classify(cached[index]);
+            if (index % 40 == 0) {
+              matchProgress = '更新缓存匹配 ${index + 1} / ${cached.length}';
+              changed();
+              await Future<void>.delayed(Duration.zero);
+            }
+          }
+          if (_disposed) return;
+          // 参考变更合并到同一任务重新评价，普通人工决定不触发整库重匹配。
+          if (!_rematchAgain) await persist();
+        } while (_rematchAgain);
+        final added = decisions.entries
+            .where(
+              (entry) =>
+                  !before.contains(entry.key) &&
+                  (entry.value['state'] == 'included' ||
+                      entry.value['state'] == 'candidate'),
+            )
+            .length;
+        notice = '已复用 $total 项缓存更新匹配，新增 $added 项宝宝相关结果。';
+      } finally {
+        matching = false;
+        matchProgress = '';
+        _matchTask = null;
+        changed();
       }
-      final added = decisions.entries
-          .where(
-            (entry) =>
-                !before.contains(entry.key) &&
-                (entry.value['state'] == 'included' ||
-                    entry.value['state'] == 'candidate'),
-          )
-          .length;
-      notice = '已复用 ${cached.length} 项缓存更新匹配，新增 $added 项宝宝相关结果。';
-    } finally {
-      matching = false;
-      matchProgress = '';
-      changed();
-    }
+    });
+    _matchTask = task;
+    return task;
   }
 
   /// 只重新读取失败媒体；其余已完成缓存不重复分析。
@@ -1126,7 +1213,7 @@ class FamilyController extends ChangeNotifier {
     favorites.dispose();
     if (_opened) {
       unawaited(
-        _scanTask == null && _scanSave == null
+        _scanTask == null && _scanSave == null && _matchTask == null
             ? store.close()
             : _closeAfterScan(),
       );
@@ -1139,6 +1226,7 @@ class FamilyController extends ChangeNotifier {
     try {
       await _scanTask;
       await _scanSave;
+      await _matchTask;
       await persist();
     } catch (_) {
       // 关闭期间的失败保留已有落盘记录，下次启动重新核对缓存。

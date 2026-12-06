@@ -176,11 +176,13 @@ class FamilyMediaEngine(private val context: Context) : AutoCloseable {
             } finally {
                 crop.recycle()
             }
+            // 边缘人脸框限制在原图内，与两端归属判断的有效边框规则保持一致。
+            val x = (face.box[0] / scale / bitmap.width).coerceIn(0f, 1f)
+            val y = (face.box[1] / scale / bitmap.height).coerceIn(0f, 1f)
             mutableMapOf<String, Any>(
-                "id" to "$prefix-$index", "x" to (face.box[0] / scale / bitmap.width).coerceIn(0f, 1f).toDouble(),
-                "y" to (face.box[1] / scale / bitmap.height).coerceIn(0f, 1f).toDouble(),
-                "width" to (face.box[2] / scale / bitmap.width).coerceIn(0f, 1f).toDouble(),
-                "height" to (face.box[3] / scale / bitmap.height).coerceIn(0f, 1f).toDouble(),
+                "id" to "$prefix-$index", "x" to x.toDouble(), "y" to y.toDouble(),
+                "width" to (face.box[2] / scale / bitmap.width).coerceIn(0f, 1f - x).toDouble(),
+                "height" to (face.box[3] / scale / bitmap.height).coerceIn(0f, 1f - y).toDouble(),
                 "score" to face.score.toDouble(), "embedding" to vector
             ).apply { if (frame != null) put("frameTime", frame) }
         }

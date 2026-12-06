@@ -1,6 +1,6 @@
 # 拾光匣 GitHub 发布准备
 
-源码仓库为 [YouHanHan/momentnest](https://github.com/YouHanHan/momentnest)，采用 [MIT 许可证](../LICENSE)，默认分支为 `main`。仓库可见性以 GitHub 实际设置为准；修改本地文档不会公开仓库。当前尚未发布 GitHub Release，不放置虚构下载链接。
+源码仓库为 [YouHanHan/momentnest](https://github.com/YouHanHan/momentnest)，采用 [MIT 许可证](../LICENSE)，默认分支为 `main`。仓库可见性以 GitHub 实际设置为准；修改本地文档不会公开仓库。已有正式发行 [v0.4.41](https://github.com/YouHanHan/momentnest/releases/tag/v0.4.41)，其中 Windows 为 **0.4.41**，Android 为 **0.4.30+41**；附件名称与 SHA-256 以该发行页为准。本轮已构建 Windows **0.4.44** 与 Android **0.4.34+45**，尚未发布到 GitHub Releases；提交或推送源码不等于发布这些新安装包。
 
 ## 仓库边界
 

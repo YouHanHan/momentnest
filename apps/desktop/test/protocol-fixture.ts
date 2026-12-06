@@ -11,12 +11,25 @@ await mkdir(join(root,'state'));await mkdir(join(root,'photos'))
 const receiver=new Receiver(join(root,'state'))
 await receiver.addDirectory(join(root,'photos'),'library')
 await receiver.start(0,'127.0.0.1')
+// 仅统计合成核对请求，验证连接复用时仍逐次携带认证凭据。
+const checkConnections=new Set<number>()
+let checkRequests=0,checksAuthenticated=true
+receiver.server!.on('request',(request)=>{
+  if(request.method==='POST' && request.url==='/v1/assets/check') {
+    checkRequests++
+    checkConnections.add(request.socket.remotePort!)
+    checksAuthenticated=checksAuthenticated && Boolean(request.headers.authorization?.startsWith('Bearer '))
+  }
+})
 const pairing=receiver.pairInfo()
 pairing.addresses=[`https://127.0.0.1:${receiver.port}`]
 process.stdout.write(JSON.stringify({pairing,libraryId:receiver.store.list<Library>('library')[0].id})+'\n')
 const lines=createInterface({input:process.stdin})
 lines.on('line',async line=>{
   const command=JSON.parse(line)
+  if(command.type==='check-connections') {
+    process.stdout.write(JSON.stringify({checkRequests,connections:checkConnections.size,checksAuthenticated})+'\n')
+  }
   if(command.type==='redirect') {
     receiver.server!.removeAllListeners('request')
     receiver.server!.on('request',(_request,response)=>{response.writeHead(302,{location:'https://example.invalid/blocked'});response.end()})

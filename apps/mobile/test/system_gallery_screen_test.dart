@@ -188,6 +188,11 @@ void main() {
       'faces': [
         {
           'id': 'face',
+          'score': 0.95,
+          'x': 0.1,
+          'y': 0.1,
+          'width': 0.3,
+          'height': 0.3,
           'embedding': List.generate(128, (index) => index == 0 ? 1.0 : 0.0),
         },
       ],

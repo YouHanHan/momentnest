@@ -173,6 +173,18 @@ class _BabyScreenState extends State<BabyScreen> {
                     ),
                   if (baby != null)
                     ListTile(
+                      key: const ValueKey('baby-rematch-cached'),
+                      leading: const Icon(Icons.refresh),
+                      title: const Text('重新匹配已缓存人脸'),
+                      subtitle: const Text('按当前参考更新本机匹配，不重新分析原图'),
+                      onTap: model.ready && !model.scanning && !model.matching
+                          ? () => closeAnd(
+                              () => model.action(model.rematchCached),
+                            )
+                          : null,
+                    ),
+                  if (baby != null)
+                    ListTile(
                       key: const ValueKey('baby-growth-watermark'),
                       leading: const Icon(Icons.water_drop_outlined),
                       title: const Text('成长水印'),
@@ -293,7 +305,7 @@ class _BabyScreenState extends State<BabyScreen> {
                       ),
                       child: Text(
                         '人物模型：${model.modelError}',
-                        style: const TextStyle(color: Colors.deepOrange),
+                        style: const TextStyle(color: galleryError),
                       ),
                     ),
                   if (model.notice.isNotEmpty)
@@ -430,6 +442,10 @@ class _BabyScreenState extends State<BabyScreen> {
             ),
             const SizedBox(height: 12),
             Text('已选 ${baby.references.length} 个本机参考。'),
+            const SizedBox(height: 8),
+            const Text(
+              '建议至少选择两张不同照片中的宝宝人脸。只有一张参考时，仅较强匹配保留为疑似，仍需人工确认。',
+            ),
             const SizedBox(height: 8),
             Text(
               widget.onChooseReference != null
@@ -648,10 +664,17 @@ class _BabyScreenState extends State<BabyScreen> {
   /// 筛选始终保持一行；窄屏或大字体时横向滚动，保留文字和点击尺寸。
   Widget scopeFilters(int candidates, int reviewCount) {
     final labels = {
-      'related': '全部',
+      'related': '全部（含疑似）',
       'included': '已加入',
       'candidate': candidates > 0 ? '疑似 $candidates' : '疑似',
       'review': '待核对 $reviewCount',
+    };
+    // 结果含义按需查看，避免长说明占用照片的首屏空间。
+    const explanations = {
+      'related': '这里同时展示已加入和疑似。疑似尚未确认，确认后才加入宝宝相册。',
+      'included': '已加入包括人工确认和自动匹配。疑似尚未确认，确认后才加入宝宝相册。',
+      'candidate': '疑似尚未确认，确认后才加入宝宝相册。',
+      'review': '待核对表示尚无可靠匹配证据，不代表已识别为宝宝。',
     };
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -675,24 +698,27 @@ class _BabyScreenState extends State<BabyScreen> {
           final selected = scope == entry.key;
           final button = Semantics(
             selected: selected,
-            child: TextButton(
-              key: ValueKey(
-                entry.key == 'candidate'
-                    ? 'baby-candidates'
-                    : 'baby-filter-${entry.key}',
-              ),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                backgroundColor: selected ? gallerySelected : null,
-                foregroundColor: selected ? galleryInk : galleryMuted,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+            child: Tooltip(
+              message: explanations[entry.key]!,
+              child: TextButton(
+                key: ValueKey(
+                  entry.key == 'candidate'
+                      ? 'baby-candidates'
+                      : 'baby-filter-${entry.key}',
                 ),
-                textStyle: style,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  backgroundColor: selected ? gallerySelected : null,
+                  foregroundColor: selected ? galleryInk : galleryMuted,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  textStyle: style,
+                ),
+                onPressed: () => setState(() => scope = entry.key),
+                child: Text(entry.value, maxLines: 1),
               ),
-              onPressed: () => setState(() => scope = entry.key),
-              child: Text(entry.value, maxLines: 1),
             ),
           );
           buttons.add(
@@ -777,7 +803,9 @@ class _BabyScreenState extends State<BabyScreen> {
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('待核对照片与视频'),
-      content: const Text('检查已整理媒体中的遗漏项。未分析、无脸或相似度不足均可打开原文件，确认是宝宝或不是宝宝。'),
+      content: const Text(
+        '待核对表示尚无可靠匹配证据，不代表已识别为宝宝。未分析、无脸或相似度不足的媒体均可打开原文件，确认是宝宝或不是宝宝。',
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
@@ -840,7 +868,7 @@ class _BabyScreenState extends State<BabyScreen> {
                       ? Icons.check_circle
                       : Icons.radio_button_unchecked,
                   color: watermarkSelection.contains(asset.id)
-                      ? galleryGreen
+                      ? galleryAccent
                       : Colors.white,
                   size: 24,
                 ),
@@ -859,7 +887,7 @@ class _BabyScreenState extends State<BabyScreen> {
                 top: 4,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Colors.black54,
+                    color: galleryPhotoBadge,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Padding(
@@ -873,7 +901,7 @@ class _BabyScreenState extends State<BabyScreen> {
                           : babyStatusLabel(
                               model.decisions['${baby.id}:${asset.id}'],
                             ),
-                      style: const TextStyle(color: Colors.white, fontSize: 10),
+                      style: const TextStyle(color: galleryInk, fontSize: 10),
                     ),
                   ),
                 ),
@@ -884,12 +912,12 @@ class _BabyScreenState extends State<BabyScreen> {
                 top: displayText == null ? null : 28,
                 bottom: displayText == null ? 4 : null,
                 child: const DecoratedBox(
-                  decoration: BoxDecoration(color: Colors.black54),
+                  decoration: BoxDecoration(color: galleryPhotoBadge),
                   child: Padding(
                     padding: EdgeInsets.all(3),
                     child: Text(
                       '已作参考',
-                      style: TextStyle(color: Colors.white, fontSize: 10),
+                      style: TextStyle(color: galleryInk, fontSize: 10),
                     ),
                   ),
                 ),
@@ -900,7 +928,7 @@ class _BabyScreenState extends State<BabyScreen> {
                 bottom: 6,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Colors.black54,
+                    color: galleryPhotoBadge,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Padding(
@@ -913,7 +941,7 @@ class _BabyScreenState extends State<BabyScreen> {
                       children: [
                         const Icon(
                           Icons.videocam,
-                          color: Colors.white,
+                          color: galleryInk,
                           size: 14,
                         ),
                         if (asset.data['duration'] is num &&
@@ -923,7 +951,7 @@ class _BabyScreenState extends State<BabyScreen> {
                           Text(
                             '${((asset.data['duration'] as num).toInt() ~/ 60).toString().padLeft(2, '0')}:${((asset.data['duration'] as num).toInt() % 60).toString().padLeft(2, '0')}',
                             style: const TextStyle(
-                              color: Colors.white,
+                              color: galleryInk,
                               fontSize: 11,
                             ),
                           ),
@@ -1189,8 +1217,11 @@ class _BabyScreenState extends State<BabyScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (baby != null)
-                  Row(
-                    children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(color: gallerySelected, borderRadius: BorderRadius.circular(14)),
+                    child: Row(
+                      children: [
                       Tooltip(
                         message: '更换头像',
                         child: InkWell(
@@ -1256,7 +1287,8 @@ class _BabyScreenState extends State<BabyScreen> {
                         onPressed: () => editBaby(baby),
                         icon: const Icon(Icons.edit_outlined, size: 20),
                       ),
-                    ],
+                      ],
+                    ),
                   ),
                 if (scope == 'library')
                   Row(
@@ -1274,6 +1306,15 @@ class _BabyScreenState extends State<BabyScreen> {
                   ),
                 if (baby != null && scope != 'library') ...[
                   scopeFilters(candidates, reviewCount),
+                  if (scope == 'review')
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4, bottom: 4),
+                      child: Text(
+                        '尚无可靠匹配证据，请人工核对。',
+                        key: ValueKey('baby-result-explanation'),
+                        style: TextStyle(fontSize: 12, color: galleryMuted),
+                      ),
+                    ),
                   Row(
                     children: [
                       TextButton(
@@ -1282,7 +1323,7 @@ class _BabyScreenState extends State<BabyScreen> {
                           minimumSize: const Size(48, 48),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           foregroundColor: allMonths
-                              ? galleryGreen
+                              ? galleryAccent
                               : galleryMuted,
                         ),
                         onPressed: () => setState(() {
@@ -1326,7 +1367,7 @@ class _BabyScreenState extends State<BabyScreen> {
                                     border: Border(
                                       bottom: BorderSide(
                                         color: selected
-                                            ? galleryGreen
+                                            ? galleryAccent
                                             : Colors.transparent,
                                         width: 2,
                                       ),
