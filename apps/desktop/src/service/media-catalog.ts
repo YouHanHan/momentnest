@@ -95,6 +95,7 @@ export class MediaCatalog {
   private automaticLibraries = new Set<string>()
   private automaticTimer?: ReturnType<typeof setTimeout>
   private automaticStarting = false
+  private updatePending = false
   private mediaQueryCache?: { revision: string; key: string; items: CatalogAsset[]; context: DecorationContext; baby?: BabyProfile }
   private tasks = new Set<Promise<void>>()
   private assets = new Map<string, CatalogAsset>()
@@ -393,9 +394,22 @@ export class MediaCatalog {
   private hasPendingAutomaticFaces(libraryId: string): boolean {
     return [...this.assets.values()].some(asset => asset.faceState === 'pending' && !asset.faceSupplementing && this.hasActiveLocation(asset, libraryId))
   }
+  /** 安装前仅暂停未开始的自动队列，已有任务不强制中断。 */
+  pauseForUpdate(): boolean {
+    if (this.closed || this.tasks.size || this.contentTasks.size || this.rebuilding || this.automaticStarting) return false
+    this.updatePending = true
+    clearTimeout(this.automaticTimer)
+    this.automaticTimer = undefined
+    return true
+  }
+  /** 安装未能启动时恢复自动整理。 */
+  resumeAfterUpdate(): void {
+    this.updatePending = false
+    this.wakeAutomaticFaces()
+  }
   /** 短时间内的新照片共用一次唤醒，正在处理时由任务结束后接续。 */
   private wakeAutomaticFaces(): void {
-    if (this.closed || !this.automaticLibraries.size || this.automaticTimer || this.automaticStarting) return
+    if (this.closed || this.updatePending || !this.automaticLibraries.size || this.automaticTimer || this.automaticStarting) return
     this.automaticTimer = setTimeout(() => {
       this.automaticTimer = undefined
       const task = this.drainAutomaticFaces().catch(error => { console.error('自动人脸队列启动失败：', errorMessage(error)) }).finally(() => this.tasks.delete(task))

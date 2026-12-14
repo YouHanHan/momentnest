@@ -1091,27 +1091,34 @@ class _BabyScreenState extends State<BabyScreen> {
                   asset.filename.toLowerCase().contains(search.toLowerCase()),
             )
             .where((asset) => !favoritesOnly || model.isFavorite(asset))
-            .toList()
-          ..sort((a, b) {
-            if (a.date == null || a.date!.isEmpty) {
-              return b.date == null || b.date!.isEmpty
-                  ? a.id.compareTo(b.id)
-                  : 1;
-            }
-            if (b.date == null || b.date!.isEmpty) return -1;
-            final compared = oldestFirst
-                ? a.date!.compareTo(b.date!)
-                : b.date!.compareTo(a.date!);
-            return compared == 0 ? a.id.compareTo(b.id) : compared;
-          });
+            .toList();
+    // 排序与分组共用同一自然日，每项只解析一次，未知日期始终在末尾。
+    final calendarDates = {
+      for (final asset in collection) asset: asset.calendarDate,
+    };
+    collection.sort((a, b) {
+      final left = calendarDates[a], right = calendarDates[b];
+      if (left == right) return a.id.compareTo(b.id);
+      if (left == null) return 1;
+      if (right == null) return -1;
+      return oldestFirst ? left.compareTo(right) : right.compareTo(left);
+    });
+
+    // 旧记录可能没有来源字段，仍须明确确认拍摄日才能参与月龄筛选。
+    int? ageMonth(FamilyAsset asset) {
+      final source = asset.data['dateSource'];
+      if (baby == null ||
+          asset.data['dateConfirmed'] != true ||
+          !const {null, 'manual', 'capture'}.contains(source)) {
+        return null;
+      }
+      return growthMonth(baby.birthday, validFamilyDate(asset.date));
+    }
+
     final actualMonths = <int>[];
     if (baby != null) {
       for (final asset in model.collection(baby.id, includeCandidates: true)) {
-        final month =
-            asset.data['dateConfirmed'] == true &&
-                asset.data['dateSource'] != 'creation'
-            ? growthMonth(baby.birthday, asset.date)
-            : null;
+        final month = ageMonth(asset);
         if (month != null) actualMonths.add(month);
       }
     }
@@ -1144,21 +1151,12 @@ class _BabyScreenState extends State<BabyScreen> {
           chosenMonth == null) {
         return true;
       }
-      if (asset.data['dateConfirmed'] != true ||
-          asset.data['dateSource'] == 'creation') {
-        return true;
-      }
-      return growthMonth(baby.birthday, asset.date) == chosenMonth;
+      return ageMonth(asset) == chosenMonth;
     }).toList();
     displayedItems = items;
     final groups = <String, List<FamilyAsset>>{};
     for (final asset in items) {
-      final date =
-          asset.data['dateConfirmed'] == true &&
-              asset.data['dateSource'] != 'creation' &&
-              DateTime.tryParse(asset.date ?? '') != null
-          ? asset.date!.substring(0, 7)
-          : '';
+      final date = calendarDates[asset]?.substring(0, 7) ?? '';
       groups.putIfAbsent(date, () => []).add(asset);
     }
     final reference = baby?.references.where((value) {

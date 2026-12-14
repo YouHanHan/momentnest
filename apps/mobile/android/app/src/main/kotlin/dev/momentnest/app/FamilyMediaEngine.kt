@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
@@ -65,7 +66,7 @@ class FamilyMediaEngine(private val context: Context) : AutoCloseable {
     private data class Face(val box: FloatArray, val points: FloatArray, val score: Float)
 
     /// 照片使用有界缩放；视频均匀抽取最多八帧，避免读取完整视频到内存。
-    fun analyze(path: String, kind: String, frames: Int): Map<String, Any> {
+    fun analyze(path: String, kind: String, frames: Int, supplement: Boolean): Map<String, Any> {
         val faces = mutableListOf<Map<String, Any>>()
         if (kind == "video") {
             val media = MediaMetadataRetriever()
@@ -92,7 +93,7 @@ class FamilyMediaEngine(private val context: Context) : AutoCloseable {
         } else {
             val bitmap = loadPhoto(path, 1280)
             try {
-                faces.addAll(detect(bitmap, null, "photo"))
+                faces.addAll(detect(bitmap, null, "photo", supplement))
             } finally {
                 bitmap.recycle()
             }
@@ -123,15 +124,43 @@ class FamilyMediaEngine(private val context: Context) : AutoCloseable {
         return values
     }
 
-    /// YuNet 的三个尺度输出解码和非极大值抑制与 OpenCV 协议一致。
-    private fun detect(bitmap: Bitmap, frame: Double?, prefix: String): List<Map<String, Any>> {
-        val (detection, recognition) = sessions()
-        val candidates = mutableListOf<Face>()
-        val scale = 640f / max(bitmap.width, bitmap.height)
-        val padded = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
-        Canvas(padded).drawBitmap(bitmap, Matrix().apply { setScale(scale, scale) }, Paint(Paint.FILTER_BITMAP_FLAG))
+    /// 手动补检复用同一张照片，覆盖横躺、倒置、近景和合照中的小脸。
+    private fun extraViews(width: Float, height: Float): List<Matrix> = buildList {
+        val side = max(width, height)
+        for (angle in intArrayOf(90, 180, 270)) {
+            add(Matrix().apply {
+                setRotate(angle.toFloat())
+                val bounds = RectF(0f, 0f, width, height)
+                mapRect(bounds)
+                postTranslate(-bounds.left, -bounds.top)
+                postScale(640f / side, 640f / side)
+            })
+        }
+        val fit = 416f / side
+        add(Matrix().apply {
+            setScale(fit, fit)
+            postTranslate((640f - width * fit) / 2, (640f - height * fit) / 2)
+        })
+        val window = side * 0.6f
+        fun starts(size: Float) = if (size > window) floatArrayOf(0f, size - window)
+            else floatArrayOf((size - window) / 2)
+        for (left in starts(width)) for (top in starts(height)) {
+            add(Matrix().apply {
+                setTranslate(-left, -top)
+                postScale(640f / window, 640f / window)
+            })
+        }
+    }
+
+    /// 每个视角的边框和五官都反变换回原图，供跨视角去重和特征对齐。
+    private fun collectFaces(
+        bitmap: Bitmap, padded: Bitmap, view: Matrix, detection: OrtSession, candidates: MutableList<Face>
+    ) {
+        val inverse = Matrix()
+        if (!view.invert(inverse)) return
+        padded.eraseColor(Color.TRANSPARENT)
+        Canvas(padded).drawBitmap(bitmap, view, Paint(Paint.FILTER_BITMAP_FLAG))
         tensor(padded, 640, false).use { input ->
-            padded.recycle()
             detection.run(mapOf(detection.inputNames.first() to input)).use { result ->
                 for (stride in intArrayOf(8, 16, 32)) {
                     val cls = output(result, "cls_$stride")
@@ -146,24 +175,48 @@ class FamilyMediaEngine(private val context: Context) : AutoCloseable {
                         val col = index % cols
                         val cx = (col + bbox[index * 4]) * stride
                         val cy = (row + bbox[index * 4 + 1]) * stride
-                        if (cx >= bitmap.width * scale || cy >= bitmap.height * scale) continue
+                        if (cx < 0 || cy < 0 || cx >= 640 || cy >= 640) continue
                         val width = exp(bbox[index * 4 + 2]) * stride
                         val height = exp(bbox[index * 4 + 3]) * stride
                         if (!width.isFinite() || !height.isFinite() || width < 8 || height < 8) continue
+                        val box = RectF(cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
+                        inverse.mapRect(box)
+                        if (box.centerX() < 0 || box.centerY() < 0 ||
+                            box.centerX() >= bitmap.width || box.centerY() >= bitmap.height) continue
                         val points = FloatArray(10) { n -> (kps[index * 10 + n] + if (n % 2 == 0) col else row) * stride }
-                        candidates.add(Face(floatArrayOf(cx - width / 2, cy - height / 2, width, height), points, score))
+                        inverse.mapPoints(points)
+                        candidates.add(Face(floatArrayOf(box.left, box.top, box.width(), box.height()), points, score))
                     }
                 }
             }
         }
+    }
+
+    /// YuNet 的三个尺度输出解码和非极大值抑制与 OpenCV 协议一致。
+    private fun detect(bitmap: Bitmap, frame: Double?, prefix: String, supplement: Boolean = false): List<Map<String, Any>> {
+        val (detection, recognition) = sessions()
         val selected = mutableListOf<Face>()
-        for (face in candidates.sortedByDescending { it.score }.take(200)) {
-            if (selected.none { overlap(it.box, face.box) > 0.3f }) selected.add(face)
-            if (selected.size >= 20) break
+        val padded = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+        fun search(views: List<Matrix>) {
+            val candidates = mutableListOf<Face>()
+            for (view in views) collectFaces(bitmap, padded, view, detection, candidates)
+            for (face in candidates.sortedByDescending { it.score }.take(200)) {
+                if (selected.none { overlap(it.box, face.box) > 0.3f }) selected.add(face)
+                if (selected.size >= 20) break
+            }
+        }
+        // 原有参考按人脸编号关联，先保留常规结果的顺序，补检只能追加。
+        val primaryCount: Int
+        try {
+            val scale = 640f / max(bitmap.width, bitmap.height)
+            search(listOf(Matrix().apply { setScale(scale, scale) }))
+            primaryCount = selected.size
+            if (supplement && primaryCount < 20) search(extraViews(bitmap.width.toFloat(), bitmap.height.toFloat()))
+        } finally {
+            padded.recycle()
         }
         return selected.mapIndexed { index, face ->
-            val points = FloatArray(10) { n -> face.points[n] / scale }
-            val crop = align(bitmap, points)
+            val crop = align(bitmap, face.points)
             val vector = try {
                 tensor(crop, 112, true).use { input ->
                     recognition.run(mapOf(recognition.inputNames.first() to input)).use { result ->
@@ -177,14 +230,18 @@ class FamilyMediaEngine(private val context: Context) : AutoCloseable {
                 crop.recycle()
             }
             // 边缘人脸框限制在原图内，与两端归属判断的有效边框规则保持一致。
-            val x = (face.box[0] / scale / bitmap.width).coerceIn(0f, 1f)
-            val y = (face.box[1] / scale / bitmap.height).coerceIn(0f, 1f)
+            val x = (face.box[0] / bitmap.width).coerceIn(0f, 1f)
+            val y = (face.box[1] / bitmap.height).coerceIn(0f, 1f)
+            val right = ((face.box[0] + face.box[2]) / bitmap.width).coerceIn(x, 1f)
+            val bottom = ((face.box[1] + face.box[3]) / bitmap.height).coerceIn(y, 1f)
             mutableMapOf<String, Any>(
                 "id" to "$prefix-$index", "x" to x.toDouble(), "y" to y.toDouble(),
-                "width" to (face.box[2] / scale / bitmap.width).coerceIn(0f, 1f - x).toDouble(),
-                "height" to (face.box[3] / scale / bitmap.height).coerceIn(0f, 1f - y).toDouble(),
+                "width" to (right - x).toDouble(), "height" to (bottom - y).toDouble(),
                 "score" to face.score.toDouble(), "embedding" to vector
-            ).apply { if (frame != null) put("frameTime", frame) }
+            ).apply {
+                if (frame != null) put("frameTime", frame)
+                if (index >= primaryCount) put("reviewRequired", true)
+            }
         }
     }
 

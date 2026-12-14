@@ -24,11 +24,15 @@
 
 Flutter、Dart 及手机端插件按各自许可使用，完整依赖版本保存在 `apps/mobile/pubspec.lock`。打包时还需核对 Gradle 与插件携带的原生组件及声明。
 
-桌面打包收集实际运行依赖的许可、版权和 NOTICE，覆盖编入 JavaScript 的依赖，生成 `resources/app/licenses/npm-manifest.json`。缺少随包许可的已核实版本使用 [补充许可原文](third_party/README.md)，上游来源和原文哈希逐项记录。当前 `vdirs@0.1.8` 虽声明 MIT，但对应版权与许可全文尚未核实，仍需在程序对外分发前补齐；这份清单不代表原生库及所有二进制义务已完成。
+桌面打包收集实际运行依赖的许可、版权和 NOTICE，覆盖编入 JavaScript 的依赖，生成 `resources/app/licenses/npm-manifest.json`。缺少随包许可的已核实版本使用 [补充许可](third_party/README.md)。其中 `vdirs@0.1.8` 依据已发布的作者 07akioni 和 MIT 声明附标准许可文本，保留整理依据。上游包未提供单独的 LICENSE 文件。
 
 模型来源、大小与 SHA-256 保存在 [模型清单](models/manifest.json)，下载地址固定到 OpenCV Zoo 提交 `48b10fa505aeb51fbd127fc60a5c660040e823b7`，由 [下载脚本](scripts/setup-models.mjs) 按清单准备。原始许可文本随源码保留，安装准备不会自动覆盖清单或许可文件；发布包携带模型与许可文本。
 
-## 当前 FFmpeg / ffprobe 二进制
+## 公开发行的 FFmpeg / ffprobe
+
+使用 `--release-media` 的 Windows x64 发行包沿用 v0.4.41 从固定源码构建的 FFmpeg 和 ffprobe 6.1.1（GPL-3.0-or-later）。仅使用 npm 模块提供的路径接口，排除其预编译工具。x264、dav1d、zlib 等组件的许可和二进制指纹见包内 `resources/app/licenses/media-tools/`。对应源码和构建脚本随同一发行的 `MomentNest-media-tools-6.1.1-fd8cfa0a5d02-sources.zip` 提供。
+
+## 本地开发使用的 npm 预编译工具
 
 本机 Windows x64 依赖在品牌调整时实际报告：
 

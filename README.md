@@ -16,11 +16,11 @@
 
 | 平台 | 当前支持 |
 |---|---|
-| Windows x64 | Electron 桌面应用，以完整便携目录交付，无需安装 Node.js 或 Flutter |
+| Windows x64 | Electron 桌面应用，提供安装向导和完整便携目录，无需安装 Node.js 或 Flutter |
 | Android 8.0 / API 26 及以上 | Flutter 手机应用，APK 按版本、架构和签名类型区分 |
 | iOS、macOS、Linux | 尚未提供经过验收的发行版本 |
 
-**下载与开始使用：**[正式安装包](https://github.com/YouHanHan/momentnest/releases/latest) · [中文上手说明](docs/quick-start.md) · [问题与建议](https://github.com/YouHanHan/momentnest/issues/new/choose)。Windows 常规安装选择 Setup.exe；Android 选择正式 release.apk，并核对支持的平台与架构。
+**下载与开始使用：**[各平台正式安装包](https://github.com/YouHanHan/momentnest/releases) · [中文上手说明](docs/quick-start.md) · [问题与建议](https://github.com/YouHanHan/momentnest/issues/new/choose)。两端可能分开发行。Windows 常规安装选择最新 Windows 正式版的 `win32-x64-Setup.exe`，Android 选择符合手机架构的正式 `release.apk`。
 
 [0.4.41 桌面实际运行演示](https://github.com/YouHanHan/momentnest/releases/download/v0.4.41/MomentNest-0.4.41-actual-demo.mp4)使用打包程序、独立演示图库与虚构档案，展示图库、原图预览、宝宝相册和成长水印。宣传图仍为 AI 合成示意。
 
@@ -33,7 +33,7 @@
 - **保存成长水印副本**：叠加成长年龄和拍摄日期，单张或批量导出新的 JPEG；日常预览开关沿用本机设置。
 - **传输完整原文件**：Android → Windows 局域网 HTTPS 上传，以完整 SHA-256 和大小核对，支持暂停、重试及断点接续。
 - **核实备份状态**：区分当前照片库的有效保存回执、其他历史目录已有文件、未传入与需补传；以接收端确认保存为成功依据。
-- **在手机内更新应用**：启动时每天最多检查一次新版本，也可在设置中手动检查；确认下载后校验安装包，再由 Android 系统确认覆盖安装。
+- **在应用内检查更新**：Windows 和 Android 每天首次启动时自动检查，也可在「设置 → 应用更新」手动检查。确认下载并校验通过后，Windows 可退出并打开安装向导，Android 由系统确认覆盖安装。
 
 普通预览读取原文件，保留完整画面与比例；读取失败会明确提示。应用不提供删除照片或视频的能力，原文件、归档副本、水印副本和失败导出文件均保留。
 
@@ -74,13 +74,13 @@ MomentNest 使用独立 Android 应用标识 `dev.momentnest.app`、正式证书
 
 当前 APK 按新应用安装，不承接其他应用身份的旧记录。正式版与调试版签名不同，后续升级使用相同渠道及证书。详见 [品牌与应用身份](docs/branding.md)。
 
-首次接入应用内更新，需要手动安装一次带更新功能的新版 APK。后续在手机设置中检查更新，正常覆盖安装保留本机宝宝档案、配对、任务和设置；不要卸载或清除数据。首次安装更新包时，Android 可能要求允许拾光匣安装应用，仍需在系统安装界面确认，不承诺所有手机都能静默升级。
+旧版没有「应用更新」入口时，需先手动安装一次带此功能的版本。Windows 安装包目前未做代码签名。便携版更新会打开安装向导，保留原便携目录。Android 请沿用原签名渠道覆盖安装，首次更新可能需要允许拾光匣安装应用。正常升级保留本机档案、配对、任务和设置，不要卸载或清除数据。
 
 ## 当前限制
 
 - 人脸查找是辅助结果，不能保证全部识别正确；人工加入和排除优先。
 - 后台同步与人脸整理受 Android 配额、手机省电策略和可用网络限制；系统强制停止后保留已保存进度，打开应用后继续，不承诺永久保活。
-- 不提供云账号、公网照片中转或宝宝相册跨设备同步；Windows 暂无自动更新。Android 检查和下载安装更新需要可访问 GitHub 的互联网连接，离线不影响本地相册。
+- 不提供云账号、公网照片中转或宝宝相册跨设备同步。两端检查和下载更新需要访问 GitHub，离线不影响本地相册。
 - 视频支持原文件传输和平台可解码的预览，当前不导出视频成长水印。
 - HEIC 与特殊视频编码的预览受平台解码能力影响，失败时不会用缩略图代替原图。
 - 单个网络传输文件上限为 2 GiB；历史目录匹配不代表当前目标库已经保存。
@@ -99,9 +99,9 @@ npm.cmd run dev
 
 桌面媒体工具首次需要 Python 3，从固定源码编译；编译器等工具只准备到项目缓存，内存较少时使用 `-Jobs 1`。手机开发先执行 `npm.cmd run mobile:deps`，再执行 `npm.cmd run mobile:dev`，不需要构建 Windows 媒体工具。模型版本、大小及 SHA-256 固定在仓库清单中，准备脚本不会自动更新模型或许可文件。环境基线、模块边界和首次构建检查见 [开发说明](docs/development.md)。
 
-交付打包使用 `npm.cmd run desktop:package` 与 `npm.cmd run mobile:apk:all`，自动递增补丁版本；同轮调试和正式 APK 共用版本及构建号。旧包保留，不通过改文件名冒充新版本。Windows 打包校验新媒体工具及完整对应源码，将源码 ZIP 放在便携目录旁；对外分发时同一 Release 同时提供程序和源码资料，具体要求见 [二进制发行许可核查](docs/binary-distribution.md)。
+交付打包使用 `npm.cmd run desktop:package` 与 `npm.cmd run mobile:apk:all`，自动递增补丁版本。同轮调试和正式 APK 共用版本及构建号，保留旧包。Windows 公开发行时需通过 `--release-media` 指定已核验的媒体工具和对应源码目录，命令见 [二进制发行核查](docs/binary-distribution.md)。程序和对应源码 ZIP 应附在同一个 Release 中。
 
-Android 应用内更新读取 GitHub Releases 的最新正式发行，只选择与当前安装架构及签名渠道一致的 APK。后续发布继续沿用统一入口生成的 APK 文件名，并确保 GitHub 资产提供有效的 SHA-256 digest；应用以 APK 的实际版本码判断更新，不以桌面 Release 标签代替手机版本。
+Windows 从 GitHub Releases 正式发行列表按安装包版本查找更新。Android 只读取 `releases/latest`，按架构、签名渠道和实际版本码选择 APK。单独发布 Windows 版时请勿将其设为 Latest，以免手机找不到 APK。若两端合并发行并设为 Latest，请同时附上当前 Android 正式包。两端均须沿用统一打包入口生成的文件名，并核对 GitHub 附件的 SHA-256 摘要。
 
 ## 文档
 

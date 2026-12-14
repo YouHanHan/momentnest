@@ -70,7 +70,7 @@ class ScanFamily extends FamilyController {
     bool persistRecord = true,
   }) async => assets[media.id]!;
   @override
-  Future<void> analyze(FamilyAsset asset) async {
+  Future<void> analyze(FamilyAsset asset, {bool supplement = false}) async {
     analyzed.add(asset.id);
     asset.data['faceState'] = 'done';
     asset.data['_faceModel'] = 'sface-mobile-v1';

@@ -40,7 +40,7 @@ before(async () => {
 })
 after(async () => { await browser?.close(); await server?.close() })
 
-const installMocks = (scenario: { module?: string; page?: string; count?: number; dates?: string[]; fail?: string[]; jobs?: any[]; faceRebuilds?: any[]; analysis?: any; modelReady?: boolean; noReferences?: boolean; autoMatch?: boolean; dateConfirmed?: boolean; currentLibraryId?: string | null; shell?: boolean; receiverPending?: boolean; clockTime?: string; assetOverrides?: { index: number; values: Record<string, unknown> }[]; ungrouped?: { faces: number; assets: number }; transfer?: { files?: any[]; sessions?: any[]; devices?: any[] } }) => {
+const installMocks = (scenario: { module?: string; page?: string; count?: number; dates?: string[]; fail?: string[]; jobs?: any[]; faceRebuilds?: any[]; analysis?: any; modelReady?: boolean; noReferences?: boolean; autoMatch?: boolean; dateConfirmed?: boolean; currentLibraryId?: string | null; shell?: boolean; updates?: boolean; receiverPending?: boolean; clockTime?: string; assetOverrides?: { index: number; values: Record<string, unknown> }[]; ungrouped?: { faces: number; assets: number }; transfer?: { files?: any[]; sessions?: any[]; devices?: any[] } }) => {
   const today = new Date().toLocaleDateString('sv-SE'), birthday = '2024-01-31'
   const assetId = (index: number) => index.toString(16).padStart(64, '0') + '-1024'
   const babies = [{ id: 'baby-one', name: '大宝', birthday, autoMatch: false, referenceFaces: [{ assetId: assetId(1), faceId: 'face-one' }], updatedAt: new Date().toISOString() }, { id: 'baby-two', name: '小宝', birthday: today, autoMatch: false, referenceFaces: [], updatedAt: new Date().toISOString() }]
@@ -306,6 +306,26 @@ const installMocks = (scenario: { module?: string; page?: string; count?: number
     async prepareImport(rootId: string, mode: string, libraryId?: string) { const plan = { id: 'plan-one', rootId, mode, libraryId, state: 'ready', count: 1, bytes: 1024, unknownDates: 0, creationDates: 0, skipped: 1, warnings: ['empty.jpg：文件为空，已跳过'], preview: [{ filename: 'photo-1.jpg', date: '2024-03-10', dateSource: 'capture', relativePath: '2024-03-10/photo-1.jpg' }] }; fixtures.family.importPlans = [plan]; return clone(plan) },
     async executeImport() { fixtures.family.jobs.push({ id: 'job-one', kind: 'import', state: 'done', processed: 1, total: 2, skipped: 1, warnings: ['bad.jpg：文件损坏，已跳过'], label: '合成归档', error: '' }) },
   }
+  if (scenario.updates) {
+    const release = { version: '1.2.3', size: 10 * 1024 ** 2, notes: '<b>新版说明</b>\n' + '长文本'.repeat(100) }
+    const push = (phase: string, received = 0, message?: string) => fixtures.listener({ phase, received, message, release, portable: true })
+    fixtures.calls.updates = []
+    fixtures.pushUpdate = push
+    Object.assign(api, {
+      onUpdateState(listener: (value: unknown) => void) { fixtures.listener = listener; return () => { fixtures.listener = null } },
+      async getUpdateState() {
+        push('available')
+        return { phase: 'idle', received: 0, portable: true }
+      },
+      async checkForUpdates() { fixtures.calls.updates.push('check'); push('available') },
+      async downloadUpdate() {
+        fixtures.calls.updates.push('download'); push('downloading', release.size / 4)
+        await new Promise(resolve => { fixtures.finishDownload = resolve })
+      },
+      async cancelUpdate() { fixtures.calls.updates.push('cancel'); push('available'); fixtures.finishDownload() },
+      async installUpdate() { fixtures.calls.updates.push('install'); push('ready', release.size, '请先等待相册整理完成。') },
+    })
+  }
   Object.assign(window, { momentnest: api, __fixtures: fixtures })
 }
 async function openPage(scenario: Parameters<typeof installMocks>[0] = {}): Promise<Page> {
@@ -327,6 +347,73 @@ async function openPage(scenario: Parameters<typeof installMocks>[0] = {}): Prom
   return page
 }
 const options = { skip: !executable, timeout: 30000 }
+
+test('Windows 应用更新保留推送进度，说明使用纯文本，下载和安装均需明确点击', options, async () => {
+  const page = await openPage({ shell: true, updates: true, currentLibraryId: null })
+  try {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const panel = page.getByRole('region', { name: '应用更新', exact: true })
+    const calls = () => page.evaluate(() => (window as any).__fixtures.calls.updates)
+    await page.setViewportSize({ width: 820, height: 600 })
+    await button('查看应用更新').click()
+    assert.deepEqual(await calls(), [])
+    assert.match(await panel.innerText(), /v1\.2\.3.*10\.0 MB/)
+    await panel.getByText('更新说明', { exact: true }).click()
+    assert.match(await panel.innerText(), /<b>新版说明<\/b>/)
+    assert.equal(await panel.locator('b').count(), 0)
+    assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true)
+    await button('检查更新').click()
+    await button('下载更新').click()
+    await panel.getByRole('progressbar').waitFor()
+    await button('照片与视频').click()
+    await panel.waitFor({ state: 'hidden' })
+    await button('查看应用更新').click()
+    assert.match(await panel.innerText(), /25%/)
+    await button('取消下载').click()
+    await button('下载更新').click()
+    await page.evaluate(() => {
+      const f = (window as any).__fixtures
+      f.pushUpdate('error', 0, '校验失败'); f.finishDownload()
+    })
+    assert.match(await panel.innerText(), /校验失败/)
+    assert.equal(await page.locator('.notice').count(), 0)
+    await button('重新下载').click()
+    await page.evaluate(() => (window as any).__fixtures.pushUpdate('verifying'))
+    assert.equal(await button('退出并安装').count(), 0)
+    await page.evaluate(() => {
+      const f = (window as any).__fixtures
+      f.pushUpdate('ready'); f.finishDownload()
+    })
+    assert.deepEqual(await calls(), ['check', 'download', 'cancel', 'download', 'download'])
+    await button('退出并安装').click()
+    assert.equal((await calls()).at(-1), 'install')
+    assert.match(await panel.innerText(), /请先等待相册整理完成/)
+    await page.evaluate(() => (window as any).__testApp.unmount())
+    assert.equal(await page.evaluate(() => (window as any).__fixtures.listener), null)
+  } finally { await page.close() }
+})
+
+test('Windows 应用更新独立于照片库加载，断网后可手动重新检查', options, async () => {
+  const page = await openPage({ shell: true, updates: true, receiverPending: true })
+  try {
+    await page.setViewportSize({ width: 450, height: 620 })
+    await page.evaluate(() => {
+      const f = (window as any).__fixtures
+      f.listener({ phase: 'error', message: '网络不可用，请重试。', received: 0, portable: false })
+      ;(window as any).momentnest.checkForUpdates = async () => {
+        f.listener({ phase: 'current', received: 0, portable: false, checkedAt: Date.now() })
+      }
+    })
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    const panel = page.getByRole('region', { name: '应用更新' })
+    assert.match(await panel.innerText(), /网络不可用/)
+    assert.equal(await panel.getByRole('button').count(), 1)
+    await panel.getByRole('button', { name: '检查更新' }).click()
+    assert.match(await panel.innerText(), /已是最新版本/)
+    assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true)
+    assert.equal(await page.getByRole('button', { name: '查看应用更新' }).count(), 0)
+  } finally { await page.close() }
+})
 
 /** 识别明细从当前工具入口打开，测试与用户操作保持一致。 */
 async function openRecognitionDetails(page: Page): Promise<void> {

@@ -35,7 +35,12 @@ class MediaPlatformChannels(private val app: MomentNestApplication) {
                     try {
                         val value = when (call.method) {
                             "ready" -> familyEngine.ready()
-                            "analyze" -> familyEngine.analyze(call.argument<String>("path") ?: "", call.argument<String>("kind") ?: "photo", call.argument<Int>("frames") ?: 4)
+                            "analyze" -> familyEngine.analyze(
+                                call.argument<String>("path") ?: "",
+                                call.argument<String>("kind") ?: "photo",
+                                call.argument<Int>("frames") ?: 4,
+                                call.argument<Boolean>("supplement") == true
+                            )
                             "watermark" -> {
                                 val arguments = call.arguments as? Map<*, *> ?: throw IllegalArgumentException("水印参数无效。")
                                 familyEngine.watermark(arguments.entries.associate { entry ->

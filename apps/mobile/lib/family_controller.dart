@@ -308,10 +308,23 @@ class FamilyController extends ChangeNotifier {
       previous.data['available'] = false;
     }
     final old = assets[id];
-    final capture = identity['captureDate'] as String?;
-    final creation = (media.createDateSecond ?? 0) > 0
-        ? dateLabel(media.createDateTime)
-        : null;
+    final oldSource = old?.data['dateSource'];
+    final oldDate = validFamilyDate(old?.date);
+    final manual = oldSource == 'manual' ? oldDate : null;
+    final capture =
+        validFamilyDate(identity['captureDate']) ??
+        (oldSource == 'capture' ? oldDate : null) ??
+        validFamilyDate(old?.data['captureDate']);
+    // 原生入库日优先；系统相册时间只作回退，避免越界时间戳或误认拍摄日。
+    final seconds = media.createDateSecond ?? 0;
+    final creation =
+        validFamilyDate(identity['creationDate']) ??
+        (seconds > 0 &&
+                seconds < DateTime.utc(10000).millisecondsSinceEpoch ~/ 1000
+            ? validFamilyDate(dateLabel(media.createDateTime))
+            : null) ??
+        validFamilyDate(old?.data['creationDate']) ??
+        (oldSource != 'manual' && oldSource != 'capture' ? oldDate : null);
     final item = FamilyAsset({
       ...?old?.data,
       'id': id,
@@ -319,17 +332,15 @@ class FamilyController extends ChangeNotifier {
       'size': identity['size'],
       'filename': identity['filename'],
       'kind': identity['kind'],
-      'date': old?.data['dateSource'] == 'manual'
-          ? old!.date
-          : capture ?? creation,
-      'dateSource': old?.data['dateSource'] == 'manual'
+      'date': manual ?? capture ?? creation,
+      'dateSource': manual != null
           ? 'manual'
           : capture != null
           ? 'capture'
           : creation != null
           ? 'creation'
           : 'unknown',
-      'dateConfirmed': old?.data['dateSource'] == 'manual' || capture != null,
+      'dateConfirmed': manual != null || capture != null,
       'captureDate': capture,
       'creationDate': creation,
       'width': media.width,
@@ -666,7 +677,7 @@ class FamilyController extends ChangeNotifier {
   Future<void> waitForScan() => _scanTask ?? Future.value();
 
   /// 人脸模型在本机运行，视频只分析均匀抽出的四帧。
-  Future<void> analyze(FamilyAsset asset) async {
+  Future<void> analyze(FamilyAsset asset, {bool supplement = false}) async {
     try {
       final file = await fileFor(asset);
       if (file == null) throw StateError('本机原文件暂不可读，请检查相册权限或重新选择照片。');
@@ -674,6 +685,8 @@ class FamilyController extends ChangeNotifier {
         'path': file.path,
         'kind': asset.kind,
         'frames': 4,
+        // 仅手动查找照片人脸时补检，后台整理和视频采样保持原来的成本。
+        'supplement': supplement && asset.kind == 'photo',
       });
       asset.data['faces'] = (result?['faces'] as List? ?? [])
           .map((value) => Map<String, dynamic>.from(value as Map))

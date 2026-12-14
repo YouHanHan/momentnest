@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { AppInfo } from '../shared/desktop-api'
 import { themePalette } from '../shared/theme-palette'
@@ -12,11 +12,13 @@ import { randomUUID } from 'node:crypto'
 import * as familyValidation from './family-validation'
 import { mediaResponse } from './media-response'
 import { canonicalUserDataDirectory, migrateUserDataDirectory, userDataDirectory } from './data-directory'
+import { WindowsUpdater } from './windows-updater'
 
 const applicationUrl = 'momentnest://app/'
 const rendererRoot = resolve(__dirname, '../renderer')
 let mainWindow: BrowserWindow | null = null
 let receiver: ServiceBridge | null = null
+let updater: WindowsUpdater | undefined
 let quitting = false
 let closeConfirmed = false
 let closeConfirmationPending = false
@@ -100,7 +102,7 @@ function registerRendererProtocol(): void {
 
 /** 关闭前询问用户，重复请求共用当前确认框，取消时保留窗口和服务。 */
 async function confirmClose(window: BrowserWindow): Promise<void> {
-  if (quitting || closeConfirmationPending || window.isDestroyed()) return
+  if (quitting || closeConfirmationPending || updater?.state.phase === 'installing' || window.isDestroyed()) return
   closeConfirmationPending = true
   try {
     const result = await dialog.showMessageBox(window, {
@@ -122,6 +124,62 @@ async function confirmClose(window: BrowserWindow): Promise<void> {
   } finally {
     closeConfirmationPending = false
   }
+}
+
+/** 安装意图必须经主窗口的原生对话框确认，页面无法指定程序或启动参数。 */
+async function confirmUpdate(version: string): Promise<boolean> {
+  const window = mainWindow
+  if (!window || window.isDestroyed() || quitting || closeConfirmationPending) return false
+  const result = await dialog.showMessageBox(window, {
+    type: 'question', title: '安装拾光匣更新', message: `退出拾光匣并安装 v${version}？`,
+    detail: '请先保存当前操作。退出后将打开安装向导，照片与相册记录会保留。',
+    buttons: ['稍后再说', '退出并安装'], defaultId: 0, cancelId: 0, noLink: true,
+  })
+  return result.response === 1 && !quitting && !window.isDestroyed()
+}
+
+/** 停止新任务后沿用正常退出流程，安装向导等本进程退出再启动，避免占用旧程序。 */
+async function launchUpdate(path: string): Promise<boolean> {
+  if (!receiver || quitting || closeConfirmationPending) return false
+  try {
+    if (!await receiver.call<boolean>('prepareForUpdate')) return false
+    app.relaunch({ execPath: path, args: [] })
+    closeConfirmed = true
+    app.quit()
+    return true
+  } catch (error) {
+    await receiver.call('resumeAfterUpdate').catch(console.error)
+    throw error
+  }
+}
+
+/** 保持渲染进程的联网限制，所有更新请求均由主进程通过独立通道完成。 */
+async function registerUpdates(service: ServiceBridge): Promise<WindowsUpdater> {
+  const enabled = app.isPackaged && process.platform === 'win32' && process.arch === 'x64'
+  const marker = join(dirname(app.getPath('exe')), 'momentnest-installation.ini')
+  const installed = enabled && await readFile(marker).then(bytes => {
+    const text = bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf16le' : 'utf8')
+    return /^Id=dev\.momentnest\.desktop\s*$/im.test(text)
+  }, () => false)
+  const updates = new WindowsUpdater({
+    version: app.getVersion(), dataDirectory, enabled, portable: enabled && !installed,
+    notify: state => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updates:changed', state)
+    },
+    verify: (name, release) => service.call<boolean>('verifyInstaller', name, release.version, release.size, release.sha256),
+    confirm: confirmUpdate, launch: launchUpdate,
+  })
+  const actions = {
+    state: () => updates.state, check: () => updates.check(), download: () => updates.download(),
+    cancel: () => updates.cancel(), install: () => updates.install(),
+  }
+  for (const [name, action] of Object.entries(actions)) {
+    handle(`updates:${name}`, (...args) => {
+      if (args.length) throw new Error('更新操作不接受外部参数。')
+      return action()
+    })
+  }
+  return updates
 }
 
 /** 再次打开应用时恢复已有窗口，避免后台实例占用锁却没有界面响应。 */
@@ -182,6 +240,7 @@ async function start(): Promise<void> {
   const modelDirectory=app.isPackaged?join(process.resourcesPath,'app','models'):resolve(__dirname,'../../../..','models')
   receiver = new ServiceBridge(join(app.getPath('userData'), 'receiver'),modelDirectory)
   await receiver.ready
+  updater = await registerUpdates(receiver)
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
   registerRendererProtocol()
@@ -277,6 +336,7 @@ async function start(): Promise<void> {
     return receiver!.call('exportWatermark',checkedIds,checkedOptions,result.filePaths[0],checkedLibrary)
   })
   await createWindow()
+  void updater.check(true)
   // 仅本机明确传入维护开关时重建，普通启动不会清理已有识别缓存。
   if (app.commandLine.hasSwitch('momentnest-rebuild-face-index')) {
     try {
@@ -304,6 +364,7 @@ app.on('before-quit', (event) => {
   if (!receiver) return
   event.preventDefault()
   quitting = true
+  updater?.close()
   // 先停止界面轮询，再关闭服务，避免退出期间读取已经关闭的数据库。
   mainWindow?.destroy()
   void receiver.close().catch(console.error).finally(() => app.quit())

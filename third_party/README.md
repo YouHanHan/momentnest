@@ -10,8 +10,8 @@
 
 `npm-notices.json` 将缺少许可原文的 npm 包精确映射到当前版本、原文文件、上游来源和 SHA-256。桌面打包先收集实际运行依赖的顶层许可文件或含许可全文的 README，再使用这些补充文件；不为未知新版本沿用旧的许可记录。生成的 `resources/app/licenses/npm-manifest.json` 列出采集结果及未找到声明的包。
 
-当前 `vdirs@0.1.8` 的包元数据声明为 MIT，但包内未附许可全文，尚未找到可核实的对应上游原文。应在程序对外分发前取得作者声明与许可文本；不以其他同作者项目的许可冒充。
+`vdirs@0.1.8` 的包元数据声明为 MIT，包内未附单独的许可文件。沿用 v0.4.41 的 [作者归属与标准 MIT 文本](licenses/vdirs-0.1.8-NOTICE.txt)，注明整理依据，打包时核对包版本、作者、许可声明和文本 SHA-256。
 
-进一步核查确认官方仓库为 `07akioni/vdirs`，当前根目录没有独立许可文件；npm 版本元数据记录的 gitHead 在该仓库查询返回 404，不能据此证明对应历史内容。FFmpeg 上游构建发布记录已追到本体源码提交，其外部库和完整构建资料仍待补齐。逐项来源与状态见 [provenance.json](provenance.json)。
+历史核查见 [provenance.json](provenance.json)。公开发行通过 [专用媒体工具参数](../docs/binary-distribution.md) 排除 npm 预编译工具，校验 FFmpeg、ffprobe 和对应源码后随包提供构建记录与许可。
 
 更换依赖或补充资料时，重新核实原文、版本及来源，保留版权文字。完整的 FFmpeg / ffprobe 对应源码、构建配置与外部库要求见 [二进制发行许可核查](../docs/binary-distribution.md)。

@@ -2,9 +2,11 @@ import { cp, mkdir, writeFile, readFile, access } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
+import { parseArgs } from 'node:util'
 import { packager } from '@electron/packager'
 import { advanceDesktopVersion } from './release-version.mjs'
 import { copyRuntimeLicenses } from './third-party-licenses.mjs'
+import { prepareReleaseMedia, installReleaseMedia } from './release-media.mjs'
 import { buildWindowsInstaller } from './windows-installer.mjs'
 import { windowsInstallerCompiler } from './setup-windows-installer.mjs'
 
@@ -13,6 +15,8 @@ const stamp=new Date().toISOString().replace(/[:.]/g,'-')
 const output=join(root,'release',stamp)
 const input=join(output,'package-input')
 const installerCompiler=windowsInstallerCompiler(root)
+const {values}=parseArgs({options:{'release-media':{type:'string'}}})
+const media=values['release-media']===undefined?null:await prepareReleaseMedia(values['release-media'],output)
 const desktop=await advanceDesktopVersion(root)
 const packageName=`MomentNest-${desktop.version}`
 console.log(`桌面版本：${desktop.previousVersion} → ${desktop.version}`)
@@ -38,17 +42,23 @@ async function copyDependency(name,fromDirectory,parentDestination,optional=fals
   if(copied.get(destination)===metadata.version) return
   if(copied.has(destination)) throw new Error(`依赖版本冲突：${name}`)
   await mkdir(dirname(destination),{recursive:true})
-  await cp(source,destination,{recursive:true,dereference:true,filter:path=>!path.includes(`${source}/node_modules/`)&&!path.includes(`${source}\\node_modules\\`)})
+  await cp(source,destination,{recursive:true,dereference:true,filter:path=>{
+    if(media && name==='ffprobe-static' && path===join(source,'bin')) return false
+    if(media && name==='ffmpeg-static' && path.startsWith(join(source,'ffmpeg.exe'))) return false
+    return !path.includes(`${source}/node_modules/`)&&!path.includes(`${source}\\node_modules\\`)
+  }})
   copied.set(destination,metadata.version)
   for(const dependency of Object.keys(metadata.dependencies??{})) await copyDependency(dependency,source,destination)
   for(const dependency of Object.keys(metadata.optionalDependencies??{})) await copyDependency(dependency,source,destination,true)
 }
 for(const name of nativeModules) await copyDependency(name,join(root,'apps','desktop'),input)
+if(media) await installReleaseMedia(media,input)
 await cp(join(root,'models'),join(input,'models'),{recursive:true})
 await cp(join(root,'THIRD_PARTY_NOTICES.md'),join(input,'THIRD_PARTY_NOTICES.md'))
 await cp(join(root,'LICENSE'),join(input,'LICENSE'))
 await cp(join(root,'third_party','licenses'),join(input,'licenses'),{recursive:true})
 const licenseReport=await copyRuntimeLicenses(root,join(input,'licenses'))
+if(media && licenseReport.missingNotices.length) throw new Error(`发行包缺少依赖许可：${licenseReport.missingNotices.join('、')}`)
 if(licenseReport.missingNotices.length) console.warn(`以下运行依赖未发现顶层许可文本，对外分发前需补核：${licenseReport.missingNotices.join('、')}`)
 await writeFile(join(input,'package.json'),JSON.stringify({name:'momentnest',version:desktop.version,description:'拾光匣：本地家庭相册与局域网传输',main:'out/main/index.js',author:'MomentNest',license:desktop.license,dependencies:Object.fromEntries(nativeModules.map(name=>[name,desktop.dependencies[name]]))},null,2))
 // 每次打包写入独立目录，主进程与工作线程已包含运行所需的 JavaScript 依赖。

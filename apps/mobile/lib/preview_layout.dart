@@ -10,12 +10,14 @@ class PreviewLayout extends StatefulWidget {
     required this.canvas,
     this.bottomBar,
     this.canHideControls = true,
+    this.reserveControls = false,
   });
 
   final PreferredSizeWidget topBar;
   final Widget canvas;
   final Widget? bottomBar;
   final bool canHideControls;
+  final bool reserveControls;
 
   @override
   State<PreviewLayout> createState() => _PreviewLayoutState();
@@ -35,8 +37,23 @@ class _PreviewLayoutState extends State<PreviewLayout> {
     value: SystemUiOverlayStyle.dark,
     child: Scaffold(
       backgroundColor: galleryPreview,
-      extendBodyBehindAppBar: true,
+      extendBodyBehindAppBar: !widget.reserveControls,
       appBar: controlsVisible ? widget.topBar : null,
+      // 选脸时上下工具栏让出画布，保证靠近照片边缘的人脸也能点击。
+      bottomNavigationBar: widget.reserveControls && widget.bottomBar != null
+          ? SafeArea(
+              top: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .46,
+                ),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(8),
+                  child: widget.bottomBar,
+                ),
+              ),
+            )
+          : null,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -47,7 +64,7 @@ class _PreviewLayoutState extends State<PreviewLayout> {
                 : null,
             child: widget.canvas,
           ),
-          if (controlsVisible) ...[
+          if (controlsVisible && !widget.reserveControls) ...[
             Positioned(
               left: 0,
               right: 0,

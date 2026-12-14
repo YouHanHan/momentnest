@@ -3,8 +3,24 @@ export interface AppInfo {
   platform: string
 }
 
+/** 仅向界面提供更新展示信息，下载地址、校验值和本机路径由主进程保管。 */
+export interface AppUpdateState {
+  phase: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'error'
+  release?: { version: string; size: number; notes: string }
+  received: number
+  message?: string
+  checkedAt?: number
+  portable: boolean
+}
+
 export interface DesktopApi {
   getAppInfo(): Promise<AppInfo>
+  getUpdateState(): Promise<AppUpdateState>
+  onUpdateState(listener: (state: AppUpdateState) => void): () => void
+  checkForUpdates(): Promise<void>
+  downloadUpdate(): Promise<void>
+  cancelUpdate(): Promise<void>
+  installUpdate(): Promise<void>
   selectFolders(multiple: boolean): Promise<string[]>
   getState(): Promise<ReceiverState>
   setCurrentLibrary(id: string): Promise<void>

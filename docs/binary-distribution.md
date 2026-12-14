@@ -2,7 +2,19 @@
 
 项目自有代码采用 [MIT 许可证](../LICENSE)。源码仓库公开和向他人分发 Windows / Android 程序需要分别核查；安装包还携带第三方程序、原生库、模型及其许可。组件清单见 [第三方说明](../THIRD_PARTY_NOTICES.md)。
 
-## 当前未完成事项
+## Windows 公开发行
+
+从 [v0.4.41 发行页](https://github.com/YouHanHan/momentnest/releases/tag/v0.4.41) 下载 `MomentNest-0.4.41-win32-x64.zip` 和 `MomentNest-media-tools-6.1.1-fd8cfa0a5d02-sources.zip`，放入同一个本地目录。以 `.cache/release-media` 为例，在项目根目录运行以下命令。
+
+```powershell
+npm.cmd run desktop:package -- "--release-media=.cache/release-media"
+```
+
+该入口校验两个归档的固定 SHA-256，仅从旧便携包提取两项媒体工具、构建记录与相关许可。再按源码归档内记录逐个校验可执行文件，保留当前版本的界面与应用代码。公开包内 `resources/app/licenses/media-tools/` 保存组件声明与构建记录。将便携目录旁的对应源码 ZIP 与本轮安装包发布在同一页。缺少材料或校验失败时停止公开打包。
+
+## 本地开发工具的历史核查
+
+以下限制适用于未指定 `--release-media` 的打包方式。这些旧工具缺少完整的对应源码，仅用于本地开发和测试。
 
 2026-10-05 的本机记录显示 Windows 包使用 FFmpeg `6.1.1-essentials_build-www.gyan.dev` 和 ffprobe `4.0.2`，均启用了 GPL 相关选项。这是历史采证结果，不替代下一次实际安装依赖和打包后的检查。
 
