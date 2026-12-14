@@ -1,9 +1,19 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopApi } from '../shared/desktop-api'
+import type { AppUpdateState, DesktopApi } from '../shared/desktop-api'
 
 // 只暴露明确能力，不向界面开放通用 IPC 或 Node.js 接口。
 const desktopApi: DesktopApi = {
   getAppInfo: () => ipcRenderer.invoke('app:get-info'),
+  getUpdateState: () => ipcRenderer.invoke('updates:state'),
+  onUpdateState: listener => {
+    const forward = (_event: Electron.IpcRendererEvent, state: AppUpdateState) => listener(state)
+    ipcRenderer.on('updates:changed', forward)
+    return () => { ipcRenderer.removeListener('updates:changed', forward) }
+  },
+  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updates:download'),
+  cancelUpdate: () => ipcRenderer.invoke('updates:cancel'),
+  installUpdate: () => ipcRenderer.invoke('updates:install'),
   selectFolders: (multiple) => ipcRenderer.invoke('directories:select', multiple),
   getState: () => ipcRenderer.invoke('receiver:state'),
   setCurrentLibrary: (id) => ipcRenderer.invoke('receiver:current-library', id),

@@ -25,6 +25,16 @@ npm.cmd run media:build -- -Python <Python可执行文件路径> -Jobs 2
 
 桌面打包在分配新版本前核验媒体二进制、清单、构建脚本与源码 ZIP 的 SHA-256。任何一项缺失或不符均停止，不能拿旧工具、其他版本的源码或上游首页代替。实际生成的源码 ZIP 会放到本轮便携目录旁。
 
+## 复用已发布的媒体工具
+
+如需沿用 v0.4.47 的媒体工具，从 [v0.4.41 发行页](https://github.com/YouHanHan/momentnest/releases/tag/v0.4.41) 下载 `MomentNest-0.4.41-win32-x64.zip` 和 `MomentNest-media-tools-6.1.1-fd8cfa0a5d02-sources.zip`，放入同一个目录。例如放在 `.cache/release-media` 后运行以下命令。
+
+```powershell
+npm.cmd run desktop:package -- "--release-media=.cache/release-media"
+```
+
+打包入口校验两个归档的固定 SHA-256，仅提取两项媒体工具、构建记录和相关许可。按源码归档内的记录核对两个可执行文件后，将工具放入当前应用的 `@momentnest/media-tools` 模块，并在便携目录旁提供对应源码。校验失败时停止打包。
+
 ## 对外发布时提供的附件
 
 同一 Release 至少同时提供：

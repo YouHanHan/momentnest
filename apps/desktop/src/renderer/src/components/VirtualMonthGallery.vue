@@ -28,8 +28,8 @@ const rows = computed(() => new Map<string, { index: number; assets: MediaAsset[
   if (props.collapsed(group.key)) return [group.key, []]
   const offset = offsets.value.get(group.key) ?? Number.POSITIVE_INFINITY
   const total = Math.ceil(group.assets.length / columns.value)
-  const first = Math.max(0, Math.floor((viewport.value.top - offset - 240) / rowHeight.value))
-  const last = Math.min(total, Math.ceil((viewport.value.bottom - offset + 240) / rowHeight.value))
+  const first = Math.max(0, Math.floor((viewport.value.top - offset - 460) / rowHeight.value))
+  const last = Math.min(total, Math.ceil((viewport.value.bottom - offset + 460) / rowHeight.value))
   return [group.key, Array.from({ length: Math.max(0, last - first) }, (_, index) => {
     const row = first + index
     return { index: row, assets: group.assets.slice(row * columns.value, (row + 1) * columns.value) }
@@ -75,8 +75,8 @@ defineExpose({ refresh: schedule })
 
 <style scoped>
 .virtual-media-grid{display:block;position:relative;contain:layout style}.virtual-media-row{display:grid;gap:var(--gallery-gap);position:absolute;left:0;right:0}.virtual-media-row :deep(.media-card){min-width:0}
-/* 月份栏在本组照片滚动时吸顶，下一月份到达时自然接替，并遮住下方缩略图。 */
-.month-group-toggle.n-button{position:sticky;top:var(--month-sticky-top,0px);z-index:2;background:var(--theme-surface);box-shadow:0 1px 0 var(--theme-selected)}
-.month-group-toggle.n-button{width:100%;height:36px;min-height:36px;align-items:center;padding:0 var(--gallery-row-padding,10px);margin:0 0 6px;text-align:left;border:0;border-radius:8px;color:var(--theme-ink)}.month-group-toggle :deep(.n-button__content){display:flex;align-items:center;justify-content:flex-start;width:100%;min-width:0;gap:var(--gallery-heading-gap,9px);color:inherit;font-size:inherit}.month-group-toggle .ui-icon{flex:none;color:var(--theme-muted)}.month-group-toggle h2{margin:0;font:600 15px/1.4 "Microsoft YaHei UI",sans-serif;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.month-group-toggle .month-item-count{margin-left:auto;flex:none;border-radius:5px;padding:3px 7px;background:var(--theme-raised);color:var(--theme-muted);font-size:10px;font-weight:400;line-height:1.4}.month-group-toggle[aria-expanded=false]{background:var(--theme-background)}.month-chevron-collapsed{transform:rotate(-90deg)}.month-group-toggle:focus-visible{outline:2px solid var(--theme-accent);outline-offset:2px}
+/* 月份栏在本组照片滚动时吸顶，贴合奶油画布底色并遮住下方缩略图。 */
+.month-group-toggle.n-button{position:sticky;top:var(--month-sticky-top,0px);z-index:2;background:rgba(250,246,241,.94);backdrop-filter:blur(10px);box-shadow:0 1px 0 var(--theme-line)}
+.month-group-toggle.n-button{width:100%;height:36px;min-height:36px;align-items:center;padding:0 var(--gallery-row-padding,10px);margin:0 0 6px;text-align:left;border:0;border-radius:10px;color:var(--theme-ink)}.month-group-toggle :deep(.n-button__content){display:flex;align-items:center;justify-content:flex-start;width:100%;min-width:0;gap:var(--gallery-heading-gap,9px);color:inherit;font-size:inherit}.month-group-toggle .ui-icon{flex:none;color:var(--theme-muted);transition:transform .16s ease}.month-group-toggle h2{margin:0;font:700 15px/1.4 "Microsoft YaHei UI",sans-serif;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.month-group-toggle .month-item-count{margin-left:auto;flex:none;border-radius:999px;padding:2px 9px;background:var(--theme-surface);border:1px solid var(--theme-line);color:var(--theme-muted);font-size:10.5px;font-weight:500;line-height:1.45}.month-group-toggle[aria-expanded=false]{background:var(--theme-surface);border:1px solid var(--theme-line);box-shadow:none}.month-chevron-collapsed{transform:rotate(-90deg)}.month-group-toggle:focus-visible{outline:2px solid var(--theme-accent);outline-offset:2px}
 @media(max-width:450px){.month-group-toggle h2{font-size:14px}.month-group-toggle .month-item-count{padding:3px 5px;font-size:9px}}
 </style>

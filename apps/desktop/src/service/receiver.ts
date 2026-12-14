@@ -35,6 +35,8 @@ export class Receiver {
   private closing=false
   private scans:Promise<void>[]=[]
   private activeRequests=0
+  private lastUploadAt=0
+  private updatePending=false
   private requestsDrained?:()=>void
   private lan=new LanAccess()
   constructor(readonly dataDirectory:string, modelDirectory?:string) {
@@ -90,6 +92,7 @@ export class Receiver {
     await this.recover()
     this.server=createServer({key:identity.private,cert:identity.cert,minVersion:'TLSv1.2'},(req,res)=>{
       if(!this.lan.allows(req.socket.remoteAddress,req.socket.localAddress)) {req.socket.destroy();return}
+      if(this.updatePending) {this.reply(res,503,{error:'电脑正在安装更新，请稍后重试。'});req.resume();return}
       if(this.activeRequests>=16) { this.reply(res,429,{error:'接收端忙，请稍后重试。'}); req.resume(); return }
       this.activeRequests++
       void this.route(req,res).catch(error=>{
@@ -244,6 +247,7 @@ export class Receiver {
       requireValue(this.accepting,'电脑已暂停接收。',503)
       const data=await this.body(req)
       const result=await this.serial(`create:${device.id}`,()=>this.createUpload(device,data))
+      if(result.state==='receiving') this.lastUploadAt=Date.now()
       this.reply(res,200,result)
       return
     }
@@ -265,6 +269,7 @@ export class Receiver {
     requireValue(this.accepting,'电脑已暂停接收。',503)
     if(req.method==='PUT' && match[2]==='/content') {
       await this.serial(id,()=>this.receiveChunk(this.session(id,device.id),req,url))
+      this.lastUploadAt=Date.now()
       this.reply(res,200,this.session(id,device.id)); return
     }
     if(req.method==='POST' && match[2]==='/complete') {
@@ -538,6 +543,17 @@ export class Receiver {
   async storedPath(id:string):Promise<string> {
     const file=this.store.get<Receipt>('file',id);requireValue(file,'图片记录不存在。')
     return safePath(this.library(file.libraryId).path,file.relativePath)
+  }
+  /** 在工作线程内一次完成检查和暂停，短暂覆盖分块间隙，不让离线会话永久阻止更新。 */
+  prepareForUpdate():boolean {
+    if(this.closing||this.activeRequests||this.scanning||this.locks.size||Date.now()-this.lastUploadAt<15000) return false
+    this.updatePending=this.family.pauseForUpdate()
+    return this.updatePending
+  }
+  /** 不改写用户的接收开关和历史会话。 */
+  resumeAfterUpdate():void {
+    this.updatePending=false
+    this.family.resumeAfterUpdate()
   }
   async close():Promise<void> {
     this.closing=true

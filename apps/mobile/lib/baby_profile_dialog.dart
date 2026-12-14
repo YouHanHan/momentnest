@@ -103,7 +103,9 @@ class _BabyProfileDialogState extends State<BabyProfileDialog> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('自动整理相同人物'),
-            subtitle: const Text('选定参考人脸后在本机离线匹配。较弱匹配由你确认。'),
+            subtitle: const Text(
+              '在本机离线匹配。建议至少选择两张不同照片中的宝宝人脸；单张参考的匹配需人工确认。',
+            ),
             value: auto,
             onChanged: saving ? null : (value) => setState(() => auto = value),
           ),

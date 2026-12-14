@@ -108,12 +108,13 @@ Json result(
   List<Json> matches = const [],
 }) => {
   'results': [
-    {
-      ...(request['assets'] as List).single as Json,
-      'receipt': null,
-      'matches': matches,
-      'complete': complete,
-    },
+    for (final asset in request['assets'] as List)
+      {
+        ...asset as Json,
+        'receipt': null,
+        'matches': matches,
+        'complete': complete,
+      },
   ],
   'roots': [],
 };

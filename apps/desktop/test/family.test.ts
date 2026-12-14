@@ -118,6 +118,7 @@ test('人物参考匹配保留人工排除，低置信度只进入候选且不�
   const directory = await mkdtemp(join(tmpdir(), 'momentnest-faces-')), source = join(directory, 'source'), data = join(directory, 'data')
   await mkdir(source); await mkdir(data)
   await sample(join(source, 'first.jpg'), '#ffaaaa', '2024:03:10 10:00:00')
+  await sample(join(source, 'second-reference.jpg'), '#dd8844', '2024:03:10 12:00:00')
   await sample(join(source, 'excluded.jpg'), '#aaffaa', '2024:03:11 10:00:00')
   await sample(join(source, 'candidate.jpg'), '#aaaaff', '2024:03:12 10:00:00')
   const store = new Store(join(data, 'family.sqlite')), catalog = new MediaCatalog(store, data, 'receiver', undefined, stubEngine)
@@ -125,20 +126,21 @@ test('人物参考匹配保留人工排除，低置信度只进入候选且不�
   try {
     catalog.scanMedia(); await waitJobs(catalog); catalog.analyzeFaces(); await waitJobs(catalog)
     const assets = catalog.queryMedia({ limit: 100 }).items, first = assets.find(item => item.filename === 'first.jpg')!, excluded = assets.find(item => item.filename === 'excluded.jpg')!, candidate = assets.find(item => item.filename === 'candidate.jpg')!
+    const secondReference = assets.find(item => item.filename === 'second-reference.jpg')!
     assert.equal(first.faceState, 'done'); assert.equal(first.faces.length, 1)
     const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2024-01-01', autoMatch: true, referenceFaces: [], updatedAt: new Date().toISOString() }
-    catalog.saveBaby(baby); catalog.setBabyMembership(baby.id, [excluded.id], false); catalog.setBabyReference(baby.id, first.id, first.faces[0].id); catalog.matchBaby(baby.id)
-    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 1)
+    catalog.saveBaby(baby); catalog.setBabyMembership(baby.id, [excluded.id], false); catalog.setBabyReference(baby.id, first.id, first.faces[0].id); catalog.setBabyReference(baby.id, secondReference.id, secondReference.faces[0].id); catalog.matchBaby(baby.id)
+    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 2)
     assert.equal(catalog.queryMedia({ babyId: baby.id, candidates: true }).items[0].id, candidate.id)
     catalog.namePerson(first.faces[0].personId!, '家人')
     assert.equal(catalog.queryMedia({ personId: first.faces[0].personId }).items.some(item => item.faces.some(face => face.personName === '家人')), true)
     assert.ok(!JSON.stringify(catalog.queryMedia({})).includes('embedding'))
     const newer = new Date(Date.now() + 1000).toISOString()
     catalog.sync({ babies: [], decisions: [{ id: `${baby.id}:${excluded.id}`, babyId: baby.id, assetId: excluded.id, state: 'included', origin: 'recognition', updatedAt: newer }] })
-    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 1, '其他端识别结果不能变成人工归属')
+    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 2, '其他端识别结果不能变成人工归属')
     catalog.sync({ babies: [], decisions: [{ id: `${baby.id}:${excluded.id}`, babyId: baby.id, assetId: excluded.id, state: 'included', origin: 'manual', updatedAt: newer }] })
-    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 2)
-    catalog.matchBaby(baby.id); assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 2)
+    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 3)
+    catalog.matchBaby(baby.id); assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 3)
     assert.ok(catalog.sync({ babies: [], decisions: [] }).decisions.every(decision => decision.origin === 'manual' && decision.state !== 'candidate'))
   } finally { await catalog.close(); store.close() }
 })
@@ -258,9 +260,9 @@ test('日期待确认双向筛选与移除宝宝参考立即生效，保留人�
   store.put('root', { id: randomUUID(), path: source, enabled: true, state: 'pending' })
   try {
     catalog.scanMedia(); await waitJobs(catalog); catalog.analyzeFaces(); await waitJobs(catalog)
-    const items = catalog.queryMedia({}).items, reference = items.find(item => item.filename === 'reference.jpg')!, creation = items.find(item => item.filename === 'creation.jpg')!
+    const items = catalog.queryMedia({}).items, reference = items.find(item => item.filename === 'reference.jpg')!, creation = items.find(item => item.filename === 'creation.jpg')!, secondReference = items.find(item => item.filename === 'matched.jpg')!
     const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2024-01-01', autoMatch: true, referenceFaces: [], updatedAt: new Date().toISOString() }
-    catalog.saveBaby(baby); catalog.setBabyReference(baby.id, reference.id, reference.faces[0].id); catalog.matchBaby(baby.id)
+    catalog.saveBaby(baby); catalog.setBabyReference(baby.id, reference.id, reference.faces[0].id); catalog.setBabyReference(baby.id, secondReference.id, secondReference.faces[0].id); catalog.matchBaby(baby.id)
     assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 4)
     assert.equal(catalog.queryMedia({ babyId: baby.id, datePending: false }).total, 2)
     assert.equal(catalog.queryMedia({ babyId: baby.id, datePending: true }).total, 2)
@@ -270,7 +272,7 @@ test('日期待确认双向筛选与移除宝宝参考立即生效，保留人�
     assert.equal(catalog.queryMedia({ babyId: baby.id, dateSource: 'manual', datePending: false }).total, 1)
     catalog.saveBaby({ ...(await catalog.familyState()).babies[0], referenceFaces: [] })
     assert.equal((await catalog.familyState()).babies[0].referenceFaces.length, 0)
-    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 1, '移除参考后自动归属失效，手动加入的参考原图保留')
+    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 2, '移除参考后自动归属失效，手动加入的参考原图保留')
     assert.throws(() => catalog.matchBaby(baby.id), /先选择/)
     assert.throws(() => catalog.saveBaby({ ...baby, referenceFaces: [{ assetId: creation.id, faceId: reference.faces[0].id }] }), /不匹配/)
     const oldInvalid = { assetId: `${'a'.repeat(64)}-123`, faceId: 'obsolete-face' }
@@ -344,22 +346,22 @@ test('接收库同路径被其他内容覆盖，不冒充原回执或继承旧�
 test('来自另一端的人工归属优先于本机较新的识别结果，自动开关同步后重新计算候选', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'momentnest-sync-priority-')), source = join(directory, 'source'), data = join(directory, 'data')
   await mkdir(source); await mkdir(data)
-  await sample(join(source, 'reference.jpg'), '#3388aa', '2024:03:10 10:00:00'); await sample(join(source, 'match.jpg'), '#aa7733', '2024:03:11 10:00:00'); await sample(join(source, 'another.jpg'), '#7744aa', '2024:03:12 10:00:00')
+  await sample(join(source, 'reference.jpg'), '#3388aa', '2024:03:10 10:00:00'); await sample(join(source, 'reference-second.jpg'), '#33aacc', '2024:03:10 12:00:00'); await sample(join(source, 'match.jpg'), '#aa7733', '2024:03:11 10:00:00'); await sample(join(source, 'another.jpg'), '#7744aa', '2024:03:12 10:00:00')
   const store = new Store(join(data, 'family.sqlite')), catalog = new MediaCatalog(store, data, 'receiver', undefined, stubEngine)
   store.put('root', { id: randomUUID(), path: source, enabled: true, state: 'pending' })
   try {
     catalog.scanMedia(); await waitJobs(catalog); catalog.analyzeFaces(); await waitJobs(catalog)
-    const items = catalog.queryMedia({}).items, reference = items.find(item => item.filename === 'reference.jpg')!, matched = items.find(item => item.filename === 'match.jpg')!
+    const items = catalog.queryMedia({}).items, reference = items.find(item => item.filename === 'reference.jpg')!, matched = items.find(item => item.filename === 'match.jpg')!, secondReference = items.find(item => item.filename === 'reference-second.jpg')!
     const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2024-01-01', autoMatch: true, referenceFaces: [], updatedAt: new Date().toISOString() }
-    catalog.saveBaby(baby); catalog.setBabyReference(baby.id, reference.id, reference.faces[0].id); catalog.matchBaby(baby.id)
-    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 3)
+    catalog.saveBaby(baby); catalog.setBabyReference(baby.id, reference.id, reference.faces[0].id); catalog.setBabyReference(baby.id, secondReference.id, secondReference.faces[0].id); catalog.matchBaby(baby.id)
+    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 4)
     catalog.sync({ babies: [], decisions: [{ id: `${baby.id}:${matched.id}`, babyId: baby.id, assetId: matched.id, state: 'excluded', origin: 'manual', updatedAt: new Date(Date.now() - 60000).toISOString() }] })
-    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 2, '人工决定不能被本机识别时间戳覆盖')
-    catalog.matchBaby(baby.id); assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 2)
+    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 3, '人工决定不能被本机识别时间戳覆盖')
+    catalog.matchBaby(baby.id); assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 3)
     const updatedAt = new Date(Date.now() + 1000).toISOString()
     catalog.sync({ babies: [{ ...baby, autoMatch: false, updatedAt }], decisions: [] })
     assert.equal((await catalog.familyState()).babies[0].autoMatch, false)
-    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 1, '人工确认的参考照片仍保留')
+    assert.equal(catalog.queryMedia({ babyId: baby.id }).total, 2, '人工确认的参考照片仍保留')
     assert.equal(catalog.queryMedia({ babyId: baby.id, candidates: true }).total, 1, '另一张自动匹配退回候选，人工排除不回到候选')
   } finally { await catalog.close(); store.close() }
 })

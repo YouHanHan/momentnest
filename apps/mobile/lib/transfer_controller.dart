@@ -763,7 +763,13 @@ class TransferController extends ChangeNotifier {
     String scopeLabel = '本月扫描',
     void Function(AssetEntity, Json)? onObserved,
   }) async {
-    bool active() => !_disposed && epoch == _checkEpoch && _canCheck;
+    bool active() =>
+        !_disposed &&
+        epoch == _checkEpoch &&
+        _canCheck &&
+        online &&
+        connection?.id == target.id &&
+        libraryId == library;
     BackgroundLease? lease;
     ReceiverApi? api;
     checking = true;
@@ -777,12 +783,103 @@ class TransferController extends ChangeNotifier {
       api = await openApi(target);
       if (!active()) return;
       _checkApi = api;
+      const maxBatchCount = 20, maxBatchBytes = 32 * 1024 * 1024;
+      final pending = <({AssetEntity asset, Json identity})>[];
+      var pendingBytes = 0, firstResult = true;
+      final gathering = Stopwatch();
+
+      Future<void> flush() async {
+        if (pending.isEmpty || !active()) return;
+        final items = List.of(pending);
+        pending.clear();
+        pendingBytes = 0;
+        gathering.stop();
+        gathering.reset();
+        // 同一小批次中的重复原图只让电脑核验一次，结果仍分别归回各系统媒体。
+        final identities = <String, Json>{};
+        for (final item in items) {
+          identities[_backupIdentityKey(item.identity)] = item.identity;
+        }
+        final response = await api!.request(
+          'POST',
+          '/v1/assets/check',
+          json: {
+            'libraryId': library,
+            'assets': [
+              for (final identity in identities.values)
+                {'hash': identity['hash'], 'size': identity['size']},
+            ],
+          },
+        );
+        if (!active()) return;
+        final rawResults = response['results'];
+        if (rawResults is! List || rawResults.length != identities.length) {
+          throw StateError('电脑核对结果不完整，请重新连接后重试。');
+        }
+        final results = <String, Json>{};
+        // 先验证整批身份和回执，避免后项异常时前项已经被标记为未传入。
+        for (final raw in rawResults) {
+          if (raw is! Map) throw StateError('电脑核对结果无效，请重新连接。');
+          final result = Map<String, dynamic>.from(raw);
+          final key = _backupIdentityKey(result), identity = identities[key];
+          if (identity == null || results.containsKey(key)) {
+            throw StateError('电脑核对结果与照片不符，请重新连接。');
+          }
+          _validateBackupReceipts(identity, result, target.id, library);
+          if (result['matches'] != null && result['matches'] is! List) {
+            throw StateError('电脑历史匹配结果无效，请重新核对。');
+          }
+          results[key] = result;
+        }
+        final responseRoots = response['roots'];
+        if (responseRoots is! List ||
+            responseRoots.any((item) => item is! Map)) {
+          throw StateError('电脑核对目录信息无效，请重新连接。');
+        }
+        roots = responseRoots
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        for (final item in items) {
+          if (!active()) return;
+          final result = results[_backupIdentityKey(item.identity)]!;
+          incomplete = incomplete || result['complete'] != true;
+          final saved = await _observation(
+            item.asset,
+            item.identity,
+            result,
+            target.id,
+            library,
+            epoch: epoch,
+          );
+          if (!active()) return;
+          onObserved?.call(item.asset, saved);
+          _checked.add('${item.asset.id}:${version(item.asset)}');
+          checkErrors.remove(item.asset.id);
+          _scanChanged();
+        }
+        if (firstResult) {
+          firstResult = false;
+          changed();
+        }
+      }
+
       var index = 0;
       await for (final batch in pages) {
         for (final asset in batch) {
           if (!active()) break;
           index++;
-          if (_checked.contains('${asset.id}:${version(asset)}')) continue;
+          if (_checked.contains('${asset.id}:${version(asset)}') ||
+              pending.any(
+                (item) =>
+                    item.asset.id == asset.id &&
+                    version(item.asset) == version(asset),
+              )) {
+            continue;
+          }
+          if (pending.isNotEmpty && gathering.elapsedMilliseconds >= 300) {
+            await flush();
+            if (!active()) break;
+          }
           checkProgress =
               '$scopeLabel $index/$total · ${monthLabel(photoMonth(asset))}';
           _scanChanged();
@@ -823,42 +920,27 @@ class TransferController extends ChangeNotifier {
             continue;
           }
           if (!active()) break;
-          final response = await api.request(
-            'POST',
-            '/v1/assets/check',
-            json: {
-              'libraryId': library,
-              'assets': [
-                {'hash': identity['hash'], 'size': identity['size']},
-              ],
-            },
-          );
-          if (!active()) break;
-          final result = Map<String, dynamic>.from(
-            (response['results'] as List).single,
-          );
-          incomplete = incomplete || result['complete'] != true;
-          if (result['hash'] != identity['hash'] ||
-              result['size'] != identity['size']) {
-            throw StateError('电脑核对结果与照片不符，请重新连接。');
+          _backupIdentityKey(identity);
+          final size = identity['size'] as int;
+          if (pending.isNotEmpty &&
+              (pendingBytes + size > maxBatchBytes ||
+                  gathering.elapsedMilliseconds >= 300)) {
+            await flush();
+            if (!active()) break;
           }
-          roots = (response['roots'] as List)
-              .map((item) => Map<String, dynamic>.from(item))
-              .toList();
-          final saved = await _observation(
-            asset,
-            identity,
-            result,
-            target.id,
-            library,
-            epoch: epoch,
-          );
-          if (!active()) break;
-          onObserved?.call(asset, saved);
-          _checked.add('${asset.id}:${version(asset)}');
-          checkErrors.remove(asset.id);
-          _scanChanged();
+          if (pending.isEmpty) gathering.start();
+          pending.add((asset: asset, identity: identity));
+          pendingBytes += size;
+          // 首项立即求证；大文件独立核验，其余按数量、字节与采集时间限制合并。
+          if (firstResult ||
+              pending.length >= maxBatchCount ||
+              pendingBytes >= maxBatchBytes ||
+              gathering.elapsedMilliseconds >= 300) {
+            await flush();
+          }
         }
+        if (!active()) break;
+        await flush();
         if (!active()) break;
       }
       if (active()) {
@@ -995,19 +1077,7 @@ class TransferController extends ChangeNotifier {
       'previousReceipt':
           result['previousReceipt'] ?? result['receipt'] ?? historical,
     };
-    for (final item in [result['receipt'], result['previousReceipt']]) {
-      if (item is! Map) continue;
-      for (final field in {
-        'receiverId': target,
-        'libraryId': library,
-        'hash': identity['hash'],
-        'size': identity['size'],
-      }.entries) {
-        if (item.containsKey(field.key) && item[field.key] != field.value) {
-          throw StateError('电脑回执与当前照片或目标不符，请重新核对。');
-        }
-      }
-    }
+    _validateBackupReceipts(identity, result, target, library);
     final data = <String, dynamic>{
       ...identity,
       'status': backupState(evidence),
@@ -1019,6 +1089,40 @@ class TransferController extends ChangeNotifier {
     };
     await store.observe(asset.id, target, library, version(asset), data);
     return {...data, 'version': version(asset)};
+  }
+
+  String _backupIdentityKey(Json identity) {
+    if (identity['hash'] is! String ||
+        (identity['hash'] as String).isEmpty ||
+        identity['size'] is! int ||
+        (identity['size'] as int) < 0 ||
+        (identity['size'] as int) > 2 * 1024 * 1024 * 1024) {
+      throw StateError('原文件内容身份无效，请重新核对。');
+    }
+    return '${identity['hash']}:${identity['size']}';
+  }
+
+  /// 批量响应和单张记录共用回执约束，不把其他目标或其他内容的回执当成本次成功。
+  void _validateBackupReceipts(
+    Json identity,
+    Json result,
+    String target,
+    String library,
+  ) {
+    for (final item in [result['receipt'], result['previousReceipt']]) {
+      if (item == null) continue;
+      if (item is! Map) throw StateError('电脑回执格式无效，请重新核对。');
+      for (final field in {
+        'receiverId': target,
+        'libraryId': library,
+        'hash': identity['hash'],
+        'size': identity['size'],
+      }.entries) {
+        if (item.containsKey(field.key) && item[field.key] != field.value) {
+          throw StateError('电脑回执与当前照片或目标不符，请重新核对。');
+        }
+      }
+    }
   }
 
   Future<Json> inspectPhoto(AssetEntity asset, {bool useCache = false}) async {

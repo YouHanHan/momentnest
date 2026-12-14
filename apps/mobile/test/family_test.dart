@@ -88,6 +88,16 @@ BabyProfile profile() => BabyProfile({
   'updatedAt': '2026-01-01T00:00:00.000Z',
 });
 
+Json localFace(String id, List<double> embedding) => {
+  'id': id,
+  'score': 0.95,
+  'x': 0.1,
+  'y': 0.1,
+  'width': 0.3,
+  'height': 0.3,
+  'embedding': embedding,
+};
+
 void main() {
   test('旧电脑参考不能参与手机匹配或设为本机参考', () async {
     final transfer = LocalTransfer();
@@ -98,10 +108,10 @@ void main() {
     });
     final baby = profile();
     model.babies[baby.id] = baby;
-    final face = {
-      'id': 'face',
-      'embedding': List.generate(128, (i) => i == 0 ? 1.0 : 0.0),
-    };
+    final face = localFace(
+      'face',
+      List.generate(128, (i) => i == 0 ? 1.0 : 0.0),
+    );
     final remote = FamilyAsset({
       'id': 'reference',
       '_receiverId': 'computer',
@@ -228,16 +238,21 @@ void main() {
     model.assets['reference'] = FamilyAsset({
       'id': 'reference',
       '_localId': 'reference',
-      'faces': [
-        {'id': 'face', 'embedding': vector},
-      ],
+      'faces': [localFace('face', vector)],
     });
+    model.assets['reference-second'] = FamilyAsset({
+      'id': 'reference-second',
+      '_localId': 'reference-second',
+      'faces': [localFace('face', vector)],
+    });
+    model.babies['baby']!.data['referenceFaces'] = [
+      ...model.babies['baby']!.references,
+      {'assetId': 'reference-second', 'faceId': 'face'},
+    ];
     final target = FamilyAsset({
       'id': 'target',
       '_localId': 'target',
-      'faces': [
-        {'id': 'other', 'embedding': vector},
-      ],
+      'faces': [localFace('other', vector)],
     });
     model.classify(target);
     expect(model.decision('baby', 'target'), 'included');
@@ -248,9 +263,7 @@ void main() {
     final unknown = FamilyAsset({
       'id': 'unknown',
       '_localId': 'unknown',
-      'faces': [
-        {'id': 'other', 'embedding': other},
-      ],
+      'faces': [localFace('other', other)],
     });
     model.classify(unknown);
     expect(model.decision('baby', 'unknown'), isNull);
@@ -258,9 +271,7 @@ void main() {
       FamilyAsset({
         'id': 'automatic',
         '_localId': 'automatic',
-        'faces': [
-          {'id': 'face', 'embedding': vector},
-        ],
+        'faces': [localFace('face', vector)],
       }),
     );
     expect(model.decision('baby', 'automatic'), 'included');
@@ -360,8 +371,13 @@ void main() {
     });
     model.babies['baby'] = profile();
     final vector = List<double>.generate(128, (index) => index == 0 ? 1 : 0);
+    model.babies['baby']!.data['referenceFaces'] = [
+      ...model.babies['baby']!.references,
+      {'assetId': 'reference-second', 'faceId': 'face'},
+    ];
     for (final id in [
       'reference',
+      'reference-second',
       'automatic',
       'candidate',
       'manual-included',
@@ -371,11 +387,9 @@ void main() {
         'id': id,
         '_localId': id,
         '_path': '/retained-$id.jpg',
-        'faces': [
-          {'id': 'face', 'embedding': vector},
-        ],
+        'faces': [localFace('face', vector)],
       });
-      if (id != 'reference') {
+      if (!id.startsWith('reference')) {
         model.decisions['baby:$id'] = {
           'id': 'baby-$id',
           'babyId': 'baby',
@@ -424,8 +438,8 @@ void main() {
     expect(model.decision('baby', 'automatic'), 'candidate');
     expect(model.decisions['baby:manual-included'], manualIncluded);
     expect(model.decisions['baby:manual-excluded'], manualExcluded);
-    expect(model.babies['baby']!.references, hasLength(1));
-    expect(model.assets, hasLength(5));
+    expect(model.babies['baby']!.references, hasLength(2));
+    expect(model.assets, hasLength(6));
     expect(model.assets['automatic']!.localPath, '/retained-automatic.jpg');
     expect(transfer.tasks, isEmpty);
   });

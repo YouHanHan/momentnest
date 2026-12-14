@@ -40,7 +40,7 @@ before(async () => {
 })
 after(async () => { await browser?.close(); await server?.close() })
 
-const installMocks = (scenario: { module?: string; page?: string; count?: number; dates?: string[]; fail?: string[]; jobs?: any[]; faceRebuilds?: any[]; analysis?: any; modelReady?: boolean; noReferences?: boolean; autoMatch?: boolean; dateConfirmed?: boolean; currentLibraryId?: string | null; shell?: boolean; receiverPending?: boolean; clockTime?: string; assetOverrides?: { index: number; values: Record<string, unknown> }[]; ungrouped?: { faces: number; assets: number }; transfer?: { files?: any[]; sessions?: any[]; devices?: any[] } }) => {
+const installMocks = (scenario: { module?: string; page?: string; count?: number; dates?: string[]; fail?: string[]; jobs?: any[]; faceRebuilds?: any[]; analysis?: any; modelReady?: boolean; noReferences?: boolean; autoMatch?: boolean; dateConfirmed?: boolean; currentLibraryId?: string | null; shell?: boolean; updates?: boolean; receiverPending?: boolean; clockTime?: string; assetOverrides?: { index: number; values: Record<string, unknown> }[]; ungrouped?: { faces: number; assets: number }; transfer?: { files?: any[]; sessions?: any[]; devices?: any[] } }) => {
   const today = new Date().toLocaleDateString('sv-SE'), birthday = '2024-01-31'
   const assetId = (index: number) => index.toString(16).padStart(64, '0') + '-1024'
   const babies = [{ id: 'baby-one', name: '大宝', birthday, autoMatch: false, referenceFaces: [{ assetId: assetId(1), faceId: 'face-one' }], updatedAt: new Date().toISOString() }, { id: 'baby-two', name: '小宝', birthday: today, autoMatch: false, referenceFaces: [], updatedAt: new Date().toISOString() }]
@@ -189,7 +189,7 @@ const installMocks = (scenario: { module?: string; page?: string; count?: number
       fail('similar'); fixtures.calls.completedSimilarQueries.push(q)
       return result
     },
-    async mediaUrl(id: string, thumbnail: boolean, libraryId?: string) { const request = { id, thumbnail, libraryId }; (fixtures.calls.mediaScopes ??= []).push(request); if (!thumbnail && fixtures.delays[id]) await new Promise(resolve => setTimeout(resolve, fixtures.delays[id])); fixtures.calls.completedMediaScopes.push(request); if (thumbnail && fixtures.thumbnailFailures[id]) throw new Error('模拟头像缩略图读取失败'); if (!thumbnail && fixtures.previewFailures[id] > 0) { fixtures.previewFailures[id]--; throw new Error('模拟原图读取失败') } const url = !thumbnail && fixtures.previewUrls[id] ? fixtures.previewUrls[id] : textUrl(thumbnail ? `缩略图 ${id}` : id); if (thumbnail) fixtures.thumbUrls[id] = url; else fixtures.rawUrls[id] = url; return url },
+    async mediaUrl(id: string, thumbnail: boolean, libraryId?: string) { const request = { id, thumbnail, libraryId }; (fixtures.calls.mediaScopes ??= []).push(request); if (!thumbnail && fixtures.delays[id]) await new Promise(resolve => setTimeout(resolve, fixtures.delays[id])); fixtures.calls.completedMediaScopes.push(request); if (thumbnail && fixtures.thumbnailFailures[id]) throw new Error('模拟头像缩略图读取失败'); if (!thumbnail && fixtures.previewFailures[id] > 0) { fixtures.previewFailures[id]--; throw new Error('模拟原图读取失败') } const url = thumbnail && fixtures.thumbnailUrls?.[id] ? fixtures.thumbnailUrls[id] : !thumbnail && fixtures.previewUrls[id] ? fixtures.previewUrls[id] : textUrl(thumbnail ? `缩略图 ${id}` : id); if (thumbnail) fixtures.thumbUrls[id] = url; else fixtures.rawUrls[id] = url; return url },
     async saveBaby(profile: any, matchScope?: 'library' | 'all') { if (matchScope !== undefined && matchScope !== 'library' && matchScope !== 'all') throw new Error('选项参数无效。'); const value = clone(profile); fixtures.calls.saveAttempts.push(value); fixtures.calls.saveScopes.push({ babyId: value.id, scope: matchScope }); if (fixtures.delays.saveBaby) await new Promise(resolve => setTimeout(resolve, fixtures.delays.saveBaby)); fail('saveBaby'); fixtures.calls.saved.push(value); fixtures.family.babies = [...fixtures.family.babies.filter((baby: any) => baby.id !== value.id), value] },
     async setBabyMembership(babyId: string, ids: string[], included: boolean) {
       const assetIds = clone(ids); fail('membership')
@@ -306,6 +306,26 @@ const installMocks = (scenario: { module?: string; page?: string; count?: number
     async prepareImport(rootId: string, mode: string, libraryId?: string) { const plan = { id: 'plan-one', rootId, mode, libraryId, state: 'ready', count: 1, bytes: 1024, unknownDates: 0, creationDates: 0, skipped: 1, warnings: ['empty.jpg：文件为空，已跳过'], preview: [{ filename: 'photo-1.jpg', date: '2024-03-10', dateSource: 'capture', relativePath: '2024-03-10/photo-1.jpg' }] }; fixtures.family.importPlans = [plan]; return clone(plan) },
     async executeImport() { fixtures.family.jobs.push({ id: 'job-one', kind: 'import', state: 'done', processed: 1, total: 2, skipped: 1, warnings: ['bad.jpg：文件损坏，已跳过'], label: '合成归档', error: '' }) },
   }
+  if (scenario.updates) {
+    const release = { version: '1.2.3', size: 10 * 1024 ** 2, notes: '<b>新版说明</b>\n' + '长文本'.repeat(100) }
+    const push = (phase: string, received = 0, message?: string) => fixtures.listener({ phase, received, message, release, portable: true })
+    fixtures.calls.updates = []
+    fixtures.pushUpdate = push
+    Object.assign(api, {
+      onUpdateState(listener: (value: unknown) => void) { fixtures.listener = listener; return () => { fixtures.listener = null } },
+      async getUpdateState() {
+        push('available')
+        return { phase: 'idle', received: 0, portable: true }
+      },
+      async checkForUpdates() { fixtures.calls.updates.push('check'); push('available') },
+      async downloadUpdate() {
+        fixtures.calls.updates.push('download'); push('downloading', release.size / 4)
+        await new Promise(resolve => { fixtures.finishDownload = resolve })
+      },
+      async cancelUpdate() { fixtures.calls.updates.push('cancel'); push('available'); fixtures.finishDownload() },
+      async installUpdate() { fixtures.calls.updates.push('install'); push('ready', release.size, '请先等待相册整理完成。') },
+    })
+  }
   Object.assign(window, { momentnest: api, __fixtures: fixtures })
 }
 async function openPage(scenario: Parameters<typeof installMocks>[0] = {}): Promise<Page> {
@@ -327,6 +347,73 @@ async function openPage(scenario: Parameters<typeof installMocks>[0] = {}): Prom
   return page
 }
 const options = { skip: !executable, timeout: 30000 }
+
+test('Windows 应用更新保留推送进度，说明使用纯文本，下载和安装均需明确点击', options, async () => {
+  const page = await openPage({ shell: true, updates: true, currentLibraryId: null })
+  try {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const panel = page.getByRole('region', { name: '应用更新', exact: true })
+    const calls = () => page.evaluate(() => (window as any).__fixtures.calls.updates)
+    await page.setViewportSize({ width: 820, height: 600 })
+    await button('查看应用更新').click()
+    assert.deepEqual(await calls(), [])
+    assert.match(await panel.innerText(), /v1\.2\.3.*10\.0 MB/)
+    await panel.getByText('更新说明', { exact: true }).click()
+    assert.match(await panel.innerText(), /<b>新版说明<\/b>/)
+    assert.equal(await panel.locator('b').count(), 0)
+    assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true)
+    await button('检查更新').click()
+    await button('下载更新').click()
+    await panel.getByRole('progressbar').waitFor()
+    await button('照片与视频').click()
+    await panel.waitFor({ state: 'hidden' })
+    await button('查看应用更新').click()
+    assert.match(await panel.innerText(), /25%/)
+    await button('取消下载').click()
+    await button('下载更新').click()
+    await page.evaluate(() => {
+      const f = (window as any).__fixtures
+      f.pushUpdate('error', 0, '校验失败'); f.finishDownload()
+    })
+    assert.match(await panel.innerText(), /校验失败/)
+    assert.equal(await page.locator('.notice').count(), 0)
+    await button('重新下载').click()
+    await page.evaluate(() => (window as any).__fixtures.pushUpdate('verifying'))
+    assert.equal(await button('退出并安装').count(), 0)
+    await page.evaluate(() => {
+      const f = (window as any).__fixtures
+      f.pushUpdate('ready'); f.finishDownload()
+    })
+    assert.deepEqual(await calls(), ['check', 'download', 'cancel', 'download', 'download'])
+    await button('退出并安装').click()
+    assert.equal((await calls()).at(-1), 'install')
+    assert.match(await panel.innerText(), /请先等待相册整理完成/)
+    await page.evaluate(() => (window as any).__testApp.unmount())
+    assert.equal(await page.evaluate(() => (window as any).__fixtures.listener), null)
+  } finally { await page.close() }
+})
+
+test('Windows 应用更新独立于照片库加载，断网后可手动重新检查', options, async () => {
+  const page = await openPage({ shell: true, updates: true, receiverPending: true })
+  try {
+    await page.setViewportSize({ width: 450, height: 620 })
+    await page.evaluate(() => {
+      const f = (window as any).__fixtures
+      f.listener({ phase: 'error', message: '网络不可用，请重试。', received: 0, portable: false })
+      ;(window as any).momentnest.checkForUpdates = async () => {
+        f.listener({ phase: 'current', received: 0, portable: false, checkedAt: Date.now() })
+      }
+    })
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    const panel = page.getByRole('region', { name: '应用更新' })
+    assert.match(await panel.innerText(), /网络不可用/)
+    assert.equal(await panel.getByRole('button').count(), 1)
+    await panel.getByRole('button', { name: '检查更新' }).click()
+    assert.match(await panel.innerText(), /已是最新版本/)
+    assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true)
+    assert.equal(await page.getByRole('button', { name: '查看应用更新' }).count(), 0)
+  } finally { await page.close() }
+})
 
 /** 识别明细从当前工具入口打开，测试与用户操作保持一致。 */
 async function openRecognitionDetails(page: Page): Promise<void> {
@@ -354,6 +441,7 @@ test('待核对入口保留无脸、低分、未分析、失败和无决定照�
     assert.deepEqual(await page.evaluate(() => (window as any).__fixtures.calls.memberships), [])
     await entry.click()
     await waitForIndexed(page, 5)
+    assert.match(await page.locator('.baby-results-explanation').innerText(), /尚无可靠匹配证据.*不代表已识别为宝宝/)
     assert.equal(await page.getByRole('button', { name: '查看照片 photo-8.jpg', exact: true }).count(), 0, '人工排除不会进入待核对')
     assert.deepEqual(await page.locator('.media-candidate').allTextContents(), ['待核对', '待核对', '待核对', '待核对', '待核对'])
     await page.getByRole('button', { name: '查看照片 photo-3.jpg', exact: true }).click()
@@ -376,7 +464,7 @@ test('待核对入口保留无脸、低分、未分析、失败和无决定照�
     await page.locator('.baby-result-filter').getByRole('button', { name: '待核对 3', exact: true }).waitFor()
     assert.match(await low.locator('.preview-baby-review').innerText(), /人工排除/)
     await low.getByRole('button', { name: '关闭预览', exact: true }).click()
-    await page.locator('.baby-result-filter').getByRole('button', { name: '全部', exact: true }).click()
+    await page.locator('.baby-result-filter').getByRole('button', { name: '全部（含疑似）', exact: true }).click()
     await waitForIndexed(page, 3)
     assert.equal(await page.getByRole('button', { name: '查看照片 photo-3.jpg', exact: true }).count(), 1)
     assert.equal(await page.evaluate(() => (window as any).__fixtures.assets.length), 8)
@@ -470,6 +558,35 @@ test('待核对同数量版本变化刷新未决照片，切模块返回保留�
     assert.equal(await selectValue(selectControl(page, '宝宝查找范围')), 'library')
     assert.equal(await page.getByRole('button', { name: '查看照片 photo-4.jpg', exact: true }).count(), 1)
     assert.deepEqual(await page.evaluate(() => (window as any).__fixtures.calls.memberships), [])
+  } finally { await page.close() }
+})
+
+test('预览人工排除失败就地提示并保留原图，重试成功清除错误且不删除媒体', options, async () => {
+  const page = await openPage({ fail: ['membership'] })
+  try {
+    await waitForIndexed(page, 2)
+    await page.getByRole('button', { name: '查看照片 photo-1.jpg', exact: true }).click()
+    await waitForPreviewImage(page)
+    const preview = page.getByRole('dialog', { name: 'photo-1.jpg', exact: true })
+    const original = await preview.locator('.detail-media-stage img').getAttribute('src')
+    await preview.getByRole('button', { name: '不是宝宝', exact: true }).click()
+    await page.getByRole('status').filter({ hasText: '模拟membership失败' }).waitFor()
+    assert.equal(await preview.getByRole('alert').filter({ hasText: '模拟membership失败' }).count(), 1, '保存失败应在当前预览中可见')
+    assert.equal(await preview.locator('.detail-media-stage img').getAttribute('src'), original)
+    assert.deepEqual(await page.evaluate(() => (window as any).__fixtures.calls.memberships), [])
+    await page.evaluate(() => { (window as any).__fixtures.fail = [] })
+    await preview.getByRole('button', { name: '不是宝宝', exact: true }).click()
+    await preview.locator('.preview-baby-review').filter({ hasText: '人工排除' }).waitFor()
+    assert.equal(await preview.getByRole('alert').filter({ hasText: '模拟membership失败' }).count(), 0)
+    assert.equal(await preview.locator('.detail-media-stage img').getAttribute('src'), original)
+    const result = await page.evaluate(() => {
+      const fixtures = (window as any).__fixtures
+      return { count: fixtures.assets.length, belongs: fixtures.assets[0].babyIds.includes('baby-one'), calls: fixtures.calls.memberships }
+    })
+    assert.equal(result.count, 2)
+    assert.equal(result.belongs, false)
+    assert.equal(result.calls.length, 1)
+    assert.equal(result.calls[0].included, false)
   } finally { await page.close() }
 })
 
@@ -1405,6 +1522,7 @@ test('档案集中查看跨库参考原图，返回保留草稿，移除取消�
     let dialog = page.getByRole('dialog', { name: '宝宝档案', exact: true })
     await dialog.getByRole('button', { name: '查看参考照片 photo-2.jpg', exact: true }).waitFor()
     assert.match(await dialog.locator('.profile-reference-heading').innerText(), /2 \/ 20/)
+    assert.equal(await dialog.getByText('已标记不是宝宝，不参与匹配', { exact: true }).count(), 1)
     assert.deepEqual(await page.evaluate(() => (window as any).__fixtures.calls.queries.filter((query: any) => query.referenceBabyId).at(-1)), { referenceBabyId: 'baby-one', scope: 'all', page: 1, limit: 20 })
     await page.screenshot({ path: resolve(rendererRoot, '../../../..', '.cache/baby-profile-references.png') })
     await dialog.locator('#baby-profile-form input').first().fill('未保存的昵称')
@@ -1437,6 +1555,45 @@ test('档案集中查看跨库参考原图，返回保留草稿，移除取消�
     assert.equal(result.saved.avatarAssetId, result.assets[0]); assert.equal(result.saved.name, '大宝')
     assert.equal(result.manual[`baby-one:${result.assets[0]}`], false)
     assert.deepEqual(result.references, []); assert.deepEqual(result.analyses, [])
+  } finally { await page.close() }
+})
+
+test('档案参考按所选人脸裁切，同图不同人可核对且窄屏无溢出', options, async () => {
+  const page = await openPage({ count: 1 })
+  try {
+    await page.evaluate(() => {
+      const fixtures = (window as any).__fixtures, asset = fixtures.assets[0]
+      asset.faces = [
+        { id: 'left-face', x: 0.15, y: 0.25, width: 0.2, height: 0.5, score: 0.95 },
+        { id: 'right-face', x: 0.65, y: 0.25, width: 0.2, height: 0.5, score: 0.95 },
+      ]
+      fixtures.family.babies[0].referenceFaces = [{ assetId: asset.id, faceId: 'right-face' }, { assetId: asset.id, faceId: 'left-face' }]
+      fixtures.thumbnailUrls = { [asset.id]: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="200" height="200" fill="#ff0000"/><rect x="200" width="200" height="200" fill="#0000ff"/></svg>')}` }
+    })
+    await waitForFamilyPoll(page)
+    await page.getByRole('button', { name: '编辑档案', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '宝宝档案', exact: true })
+    await page.waitForFunction(() => {
+      const images = [...document.querySelectorAll<HTMLImageElement>('.profile-reference-preview .face-avatar img')]
+      return images.length === 2 && images.every(image => image.complete && image.naturalWidth && image.getBoundingClientRect().width > 48)
+    })
+    const pixels = await dialog.locator('.profile-reference-preview .face-avatar').evaluateAll(avatars => avatars.map(avatar => {
+      const image = avatar.querySelector('img')!, box = avatar.getBoundingClientRect(), bitmap = image.getBoundingClientRect()
+      const x = (box.left + box.width / 2 - bitmap.left) * image.naturalWidth / bitmap.width
+      const y = (box.top + box.height / 2 - bitmap.top) * image.naturalHeight / bitmap.height
+      const canvas = document.createElement('canvas'); canvas.width = 1; canvas.height = 1
+      const context = canvas.getContext('2d')!; context.drawImage(image, x, y, 1, 1, 0, 0, 1, 1)
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+    }))
+    assert.deepEqual(pixels, [[0, 0, 255], [255, 0, 0]], '同图逆序 faceId 应分别裁出右脸和左脸，不能都显示整图或第一张脸')
+    assert.match(await dialog.locator('.profile-reference-note').first().innerText(), /至少选两张独立照片.*单张参考的匹配需人工确认/)
+    await page.setViewportSize({ width: 390, height: 740 })
+    assert.equal(await dialog.evaluate(element => element.scrollWidth > element.clientWidth), false)
+    await dialog.getByRole('button', { name: '查看参考照片 photo-1.jpg', exact: true }).first().click()
+    const preview = page.getByRole('dialog', { name: 'photo-1.jpg', exact: true })
+    await waitForPreviewImage(page)
+    assert.equal(await preview.locator('.face-selector,.face-box').count(), 0, '查看参考原图仍保持普通预览，不默认叠加人脸框')
+    assert.deepEqual(await page.evaluate(() => (window as any).__fixtures.calls.references), [])
   } finally { await page.close() }
 })
 
@@ -4093,6 +4250,8 @@ test('宝宝成长相册默认包含疑似，人工确认与参考分别显示�
   const page = await openPage({ count: 4 })
   try {
     assert.equal(await page.evaluate(() => (window as any).__fixtures.calls.queries.filter((query: any) => query.limit === 50).at(-1).includeCandidates), true)
+    assert.match(await page.locator('.baby-results-explanation').innerText(), /同时展示已加入和疑似.*疑似尚未确认.*确认后才加入/)
+    assert.equal(await page.locator('.baby-result-filter').getByRole('button', { name: '全部（含疑似）', exact: true }).count(), 1)
     await page.evaluate(() => {
       const fixtures = (window as any).__fixtures
       fixtures.assets[2].babyIds = []; fixtures.assets[2].candidateBabyIds = ['baby-one']
@@ -4119,7 +4278,7 @@ test('宝宝成长相册默认包含疑似，人工确认与参考分别显示�
     await waitForIndexed(page, 1)
     assert.equal(await card('photo-3.jpg').count(), 1)
     assert.equal(await page.evaluate(() => (window as any).__fixtures.calls.queries.filter((query: any) => query.limit === 50).at(-1).candidates), true)
-    await filters.getByRole('button', { name: '全部', exact: true }).click()
+    await filters.getByRole('button', { name: '全部（含疑似）', exact: true }).click()
     await waitForIndexed(page, 3)
     await chooseSelect(page, selectControl(page, '宝宝查找范围'), 'all')
     await waitForIndexed(page, 4)

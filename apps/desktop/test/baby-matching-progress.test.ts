@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFile, mkdtemp, mkdir, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Worker } from 'node:worker_threads'
@@ -11,7 +11,7 @@ import type { BabyProfile, FamilyJob, MediaAsset } from '../src/shared/family.ts
 
 const vector = (degrees: number) => [Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180)]
 /** 合成缓存覆盖状态和不同角度；所有测试使用独立目录，不加载个人图库。 */
-async function fixture(count = 80) {
+async function fixture(count = 80, referenceCount = 2) {
   const directory = await mkdtemp(join(tmpdir(), 'momentnest-baby-match-progress-')), first = join(directory, 'first'), second = join(directory, 'second')
   await mkdir(first); await mkdir(second)
   const store = new Store(join(directory, 'state.sqlite')), firstId = randomUUID(), secondId = randomUUID(), assets: MediaAsset[] = [], detections: string[] = []
@@ -25,7 +25,7 @@ async function fixture(count = 80) {
     assets.push(asset); store.put('familyAsset', { ...asset, updatedAt: 'synthetic' })
     if (index < count - 4 || index === count - 1) store.put('familyFace', { id: `face-${index}`, assetId: id, x: 0.1, y: 0.1, width: 0.2, height: 0.3, score: 0.95, embedding: vector(index % 3 === 1 ? 60 : index % 3 === 2 ? 130 : 0) })
   }
-  const baby: BabyProfile = { id: randomUUID(), name: '合成宝宝', birthday: '2024-01-01', autoMatch: false, referenceFaces: [{ assetId: assets[0].id, faceId: 'face-0' }], updatedAt: 'synthetic' }
+  const baby: BabyProfile = { id: randomUUID(), name: '合成宝宝', birthday: '2024-01-01', autoMatch: false, referenceFaces: [0, 3].slice(0, referenceCount).map(index => ({ assetId: assets[index].id, faceId: `face-${index}` })), updatedAt: 'synthetic' }
   store.put('familyBaby', baby)
   const catalog = new MediaCatalog(store, directory, 'synthetic', undefined, { async ready() { return { ready: true, error: '' } }, async detect(path: string) { detections.push(path); return [] } })
   return { directory, store, catalog, assets, baby, firstId, secondId, detections }
@@ -58,6 +58,111 @@ test('宝宝缓存匹配立即返回进度，范围与完整覆盖一致，不�
     assert.throws(() => f.catalog.queryMedia({ scope: 'all' }), /宝宝标识/)
     assert.throws(() => f.catalog.matchBaby(f.baby.id, f.firstId, 'all'), /全部授权目录/)
     assert.throws(() => f.catalog.matchBaby(f.baby.id, undefined, 'library'), /文本|标识/)
+  } finally { await f.catalog.close(); f.store.close() }
+})
+
+test('匹配期间可人工排除参考原图和其他库媒体，保留参考记录与原文件', async () => {
+  const f = await fixture(50)
+  try {
+    const references = structuredClone(f.baby.referenceFaces)
+    const excluded = [f.assets[0], f.assets.at(-1)!]
+    const running = f.catalog.matchBaby(f.baby.id, f.firstId)
+    assert.equal(running.state, 'running')
+    f.catalog.setBabyMembership(f.baby.id, excluded.map(asset => asset.id), false)
+    await waitJobs(f.store)
+    f.catalog.matchBaby(f.baby.id, undefined, 'all')
+    await waitJobs(f.store)
+    for (const asset of excluded) {
+      const decision = f.store.get<{ state: string; origin: string }>('familyDecision', `${f.baby.id}:${asset.id}`)!
+      assert.equal(decision.state, 'excluded')
+      assert.equal(decision.origin, 'manual')
+      assert.equal(await readFile(asset.locations[0].path, 'utf8'), 'x')
+    }
+    assert.deepEqual(f.store.get<BabyProfile>('familyBaby', f.baby.id)!.referenceFaces, references)
+    assert.equal(f.catalog.queryMedia({ babyId: f.baby.id, scope: 'all', includeCandidates: true }).items.some(asset => excluded.some(item => item.id === asset.id)), false)
+  } finally { await f.catalog.close(); f.store.close() }
+})
+
+test('宝宝候选与自动加入按同一目标脸的独立参考照片证据判断', async () => {
+  const cases: { name: string; references: { asset: number; degrees: number; review?: boolean }[]; targets: number[]; targetReview?: boolean; manual?: 'included' | 'excluded'; previous?: 'included' | 'candidate'; expected: string }[] = [
+    { name: '单参考弱相似保持待核对', references: [{ asset: 0, degrees: 0 }], targets: [60], expected: 'unconfirmed' },
+    { name: '单参考强相似仅为候选', references: [{ asset: 0, degrees: 0 }], targets: [0], expected: 'candidate' },
+    { name: '双独立弱支持进入候选', references: [{ asset: 0, degrees: 0 }, { asset: 1, degrees: 10 }], targets: [60], expected: 'candidate' },
+    { name: '双独立强支持可自动加入', references: [{ asset: 0, degrees: 0 }, { asset: 1, degrees: 10 }], targets: [5], expected: 'included' },
+    { name: '同一参考照片多脸不能凑弱支持', references: [{ asset: 0, degrees: 0 }, { asset: 0, degrees: 10 }], targets: [60], expected: 'unconfirmed' },
+    { name: '同一参考照片多脸不能自动加入', references: [{ asset: 0, degrees: 0 }, { asset: 0, degrees: 10 }], targets: [5], expected: 'candidate' },
+    { name: '不同目标脸的弱命中不能凑共识', references: [{ asset: 0, degrees: 0 }, { asset: 1, degrees: 180 }], targets: [60, 120], expected: 'unconfirmed' },
+    { name: '不同目标脸的强命中不能自动加入', references: [{ asset: 0, degrees: 0 }, { asset: 1, degrees: 90 }], targets: [0, 90], expected: 'candidate' },
+    { name: '补检参考只贡献候选', references: [{ asset: 0, degrees: 0 }, { asset: 1, degrees: 10, review: true }], targets: [5], expected: 'candidate' },
+    { name: '补检目标只贡献候选', references: [{ asset: 0, degrees: 0 }, { asset: 1, degrees: 10 }], targets: [5], targetReview: true, expected: 'candidate' },
+    { name: '旧弱候选按缓存降为待核对', references: [{ asset: 0, degrees: 0 }], targets: [60], previous: 'candidate', expected: 'unconfirmed' },
+    { name: '旧单参考自动加入按缓存降为候选', references: [{ asset: 0, degrees: 0 }], targets: [0], previous: 'included', expected: 'candidate' },
+    { name: '人工加入不降级', references: [{ asset: 0, degrees: 0 }], targets: [60], manual: 'included', expected: 'included' },
+    { name: '人工排除不重新加入', references: [{ asset: 0, degrees: 0 }, { asset: 1, degrees: 10 }], targets: [5], manual: 'excluded', expected: 'excluded' },
+  ]
+  for (const scenario of cases) {
+    const f = await fixture(10)
+    try {
+      const references = scenario.references.map((reference, index) => {
+        const id = `evidence-reference-${index}`, assetId = f.assets[reference.asset].id
+        f.store.put('familyFace', { id, assetId, x: 0.1, y: 0.1, width: 0.3, height: 0.3, score: 0.95, embedding: vector(reference.degrees), ...(reference.review ? { reviewRequired: true } : {}) })
+        return { assetId, faceId: id }
+      })
+      const target = f.assets[2]
+      for (const [index, degrees] of scenario.targets.entries()) f.store.put('familyFace', { id: index === 0 ? 'face-2' : `evidence-target-${index}`, assetId: target.id, x: 0.1, y: 0.1, width: 0.3, height: 0.3, score: 0.95, embedding: vector(degrees), ...(scenario.targetReview ? { reviewRequired: true } : {}) })
+      f.store.put('familyBaby', { ...f.baby, autoMatch: true, referenceFaces: references })
+      if (scenario.previous) f.store.put('familyDecision', { id: `${f.baby.id}:${target.id}`, babyId: f.baby.id, assetId: target.id, state: scenario.previous, origin: 'recognition', score: 1, updatedAt: 'synthetic' })
+      if (scenario.manual) f.catalog.setBabyMembership(f.baby.id, [target.id], scenario.manual === 'included')
+      f.catalog.matchBaby(f.baby.id, f.firstId)
+      await waitJobs(f.store)
+      const result = f.store.get<{ state: string; origin: string }>('familyDecision', `${f.baby.id}:${target.id}`)
+      assert.equal(result?.state ?? 'unconfirmed', scenario.expected, scenario.name)
+      if (scenario.manual) assert.equal(result?.origin, 'manual', scenario.name)
+    } finally { await f.catalog.close(); f.store.close() }
+  }
+})
+
+test('人工排除有效参考中止旧快照并重评其他库自动结果，记录与普通人工决定保留', async () => {
+  const f = await fixture(82, 1)
+  try {
+    const references = structuredClone(f.baby.referenceFaces)
+    f.catalog.setBabyMembership(f.baby.id, [f.assets[1].id], true)
+    f.catalog.setBabyMembership(f.baby.id, [f.assets[40].id], false)
+    f.catalog.matchBaby(f.baby.id, undefined, 'all'); await waitJobs(f.store)
+    assert.ok(f.catalog.queryMedia({ babyId: f.baby.id, libraryId: f.secondId, includeCandidates: true }).total > 0)
+    const running = f.catalog.matchBaby(f.baby.id, undefined, 'all')
+    assert.equal(running.state, 'running')
+    f.catalog.setBabyMembership(f.baby.id, [f.assets[0].id], false)
+    await waitJobs(f.store)
+    assert.deepEqual(f.catalog.queryMedia({ babyId: f.baby.id, scope: 'all', includeCandidates: true }).items.map(asset => asset.id), [f.assets[1].id])
+    assert.equal(f.store.get<any>('familyDecision', `${f.baby.id}:${f.assets[81].id}`).state, 'unconfirmed')
+    assert.equal(f.store.get<any>('familyDecision', `${f.baby.id}:${f.assets[40].id}`).state, 'excluded')
+    assert.deepEqual(f.store.get<BabyProfile>('familyBaby', f.baby.id)!.referenceFaces, references)
+    const status = (await f.catalog.familyState(f.firstId)).babyMatching![0]
+    assert.equal(status.validReferences, 0); assert.equal(status.invalidReferences, 1)
+    assert.equal(status.scope, 'all'); assert.equal(status.state, 'done')
+    assert.equal(await readFile(f.assets[0].locations[0].path, 'utf8'), 'x')
+    const oldJobCount = f.store.list<FamilyJob>('familyJob').filter(job => job.kind === 'matching').length
+    f.catalog.setBabyMembership(f.baby.id, [f.assets[2].id], true)
+    assert.equal(f.store.list<FamilyJob>('familyJob').filter(job => job.kind === 'matching').length, oldJobCount, '普通人工确认不能触发整库重匹配')
+    f.catalog.setBabyMembership(f.baby.id, [f.assets[0].id], true)
+    await waitJobs(f.store)
+    assert.ok(f.catalog.queryMedia({ babyId: f.baby.id, libraryId: f.secondId, includeCandidates: true }).total > 0, '重新人工确认参考后可再次贡献证据')
+  } finally { await f.catalog.close(); f.store.close() }
+})
+
+test('同步人工排除有效参考会停止旧匹配并保留参考记录', async () => {
+  const f = await fixture(82, 1)
+  try {
+    const references = structuredClone(f.baby.referenceFaces)
+    f.catalog.matchBaby(f.baby.id, undefined, 'all'); await waitJobs(f.store)
+    f.catalog.matchBaby(f.baby.id, undefined, 'all')
+    f.catalog.sync({ babies: [], decisions: [{ id: `${f.baby.id}:${f.assets[0].id}`, babyId: f.baby.id, assetId: f.assets[0].id, state: 'excluded', origin: 'manual', updatedAt: new Date().toISOString() }] })
+    await waitJobs(f.store)
+    assert.equal(f.catalog.queryMedia({ babyId: f.baby.id, scope: 'all', includeCandidates: true }).total, 0)
+    assert.deepEqual(f.store.get<BabyProfile>('familyBaby', f.baby.id)!.referenceFaces, references)
+    assert.equal(f.store.get<any>('familyDecision', `${f.baby.id}:${f.assets[0].id}`).origin, 'manual')
+    assert.equal((await f.catalog.familyState(f.firstId)).babyMatching![0].validReferences, 0)
   } finally { await f.catalog.close(); f.store.close() }
 })
 

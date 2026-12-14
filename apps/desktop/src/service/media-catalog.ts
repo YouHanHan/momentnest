@@ -68,6 +68,24 @@ export function faceSimilarity(left: number[], right: number[]): number {
   return Number.isFinite(score) ? score : -1
 }
 
+/** 每张目标脸单独统计独立参考照片，弱命中不能跨脸或跨同图参考拼凑。 */
+function babyFaceEvidence(faces: FaceRecord[], references: FaceRecord[]): { score: number; candidate: boolean; automatic: boolean } {
+  let score = -1, candidate = false, automatic = false
+  for (const face of faces) {
+    const supported = new Map<string, { score: number; automaticScore: number }>()
+    for (const reference of references) {
+      const similarity = faceSimilarity(face.embedding, reference.embedding)
+      const previous = supported.get(reference.assetId) ?? { score: -1, automaticScore: -1 }
+      supported.set(reference.assetId, { score: Math.max(previous.score, similarity), automaticScore: reference.reviewRequired ? previous.automaticScore : Math.max(previous.automaticScore, similarity) })
+      score = Math.max(score, similarity)
+    }
+    const evidence = [...supported.values()]
+    candidate ||= evidence.some(item => item.score >= 0.65) || evidence.filter(item => item.score >= 0.4).length >= 2
+    automatic ||= !face.reviewRequired && evidence.filter(item => item.automaticScore >= 0.65).length >= 2
+  }
+  return { score, candidate, automatic }
+}
+
 /** 家庭相册索引与传输回执独立存储，原图仅由明确的复制归档操作写入。 */
 export class MediaCatalog {
   readonly cacheDirectory: string
@@ -77,6 +95,7 @@ export class MediaCatalog {
   private automaticLibraries = new Set<string>()
   private automaticTimer?: ReturnType<typeof setTimeout>
   private automaticStarting = false
+  private updatePending = false
   private mediaQueryCache?: { revision: string; key: string; items: CatalogAsset[]; context: DecorationContext; baby?: BabyProfile }
   private tasks = new Set<Promise<void>>()
   private assets = new Map<string, CatalogAsset>()
@@ -343,10 +362,17 @@ export class MediaCatalog {
   /** 参考必须对应指定照片，并持有清晰有效的本地人脸记录。 */
   private validReferenceFaces(baby: BabyProfile): FaceRecord[] {
     return baby.referenceFaces.flatMap(reference => {
+      if (this.excludedBabyReference(baby.id, reference.assetId)) return []
       const face = this.store.get<FaceRecord>('familyFace', reference.faceId)
       return face?.assetId === reference.assetId && this.clearReference(face) && this.assets.get(reference.assetId)?.locations.some(location => this.activeLocation(location)) ? [face] : []
     })
   }
+  /** 人工排除保留参考记录，但该参考不再为同一宝宝提供正向证据。 */
+  private excludedBabyReference(babyId: string, assetId: string): boolean {
+    const decision = this.store.get<BabyDecision>('familyDecision', `${babyId}:${assetId}`)
+    return decision?.origin === 'manual' && decision.state === 'excluded'
+  }
+  private validReferenceSignature(baby: BabyProfile): string { return JSON.stringify(this.validReferenceFaces(baby).map(face => face.id)) }
   private automaticBabies(): BabyProfile[] {
     return this.store.list<BabyProfile>('familyBaby').filter(baby => baby.autoMatch && this.validReferenceFaces(baby).length > 0)
   }
@@ -368,9 +394,22 @@ export class MediaCatalog {
   private hasPendingAutomaticFaces(libraryId: string): boolean {
     return [...this.assets.values()].some(asset => asset.faceState === 'pending' && !asset.faceSupplementing && this.hasActiveLocation(asset, libraryId))
   }
+  /** 安装前仅暂停未开始的自动队列，已有任务不强制中断。 */
+  pauseForUpdate(): boolean {
+    if (this.closed || this.tasks.size || this.contentTasks.size || this.rebuilding || this.automaticStarting) return false
+    this.updatePending = true
+    clearTimeout(this.automaticTimer)
+    this.automaticTimer = undefined
+    return true
+  }
+  /** 安装未能启动时恢复自动整理。 */
+  resumeAfterUpdate(): void {
+    this.updatePending = false
+    this.wakeAutomaticFaces()
+  }
   /** 短时间内的新照片共用一次唤醒，正在处理时由任务结束后接续。 */
   private wakeAutomaticFaces(): void {
-    if (this.closed || !this.automaticLibraries.size || this.automaticTimer || this.automaticStarting) return
+    if (this.closed || this.updatePending || !this.automaticLibraries.size || this.automaticTimer || this.automaticStarting) return
     this.automaticTimer = setTimeout(() => {
       this.automaticTimer = undefined
       const task = this.drainAutomaticFaces().catch(error => { console.error('自动人脸队列启动失败：', errorMessage(error)) }).finally(() => this.tasks.delete(task))
@@ -993,9 +1032,13 @@ export class MediaCatalog {
   }
   /** 保存人工归属并返回本次修改的浏览版本，局部界面可核对缓存是否完整。 */
   setBabyMembership(babyId: string, assetIds: string[], included: boolean): BrowseMutation {
-    this.baby(babyId); requireValue(Array.isArray(assetIds) && assetIds.length <= 10000 && typeof included === 'boolean', '相册归属参数无效。')
+    const baby = this.baby(babyId); requireValue(Array.isArray(assetIds) && assetIds.length <= 10000 && typeof included === 'boolean', '相册归属参数无效。')
+    const touchesReference = baby.referenceFaces.some(reference => assetIds.includes(reference.assetId))
+    const previousReferences = touchesReference ? this.validReferenceSignature(baby) : undefined
     const before = this.store.browseRevision
     this.store.transaction(() => { for (const assetId of assetIds) { this.asset(assetId); this.store.put('familyDecision', { id: `${babyId}:${assetId}`, babyId, assetId, state: included ? 'included' : 'excluded', origin: 'manual', updatedAt: now() } satisfies BabyDecision) } })
+    // 只有有效参考发生变化才重新评价缓存，普通归属确认不触发整库匹配。
+    if (touchesReference && previousReferences !== this.validReferenceSignature(baby)) this.refreshBabyMatches(baby, 'all')
     return { before, after: this.store.browseRevision }
   }
   setMediaDate(assetId: string, date: string): void {
@@ -1105,9 +1148,9 @@ export class MediaCatalog {
     for (const face of result.faces) if (assetIds.has(face.assetId)) { const group = groups.get(face.assetId) ?? []; group.push(face); groups.set(face.assetId, group) }
     // 宝宝回匹按批事务提交并让出线程，中断时保持归组阶段以便沿原新特征继续。
     for (const baby of this.store.list<BabyProfile>('familyBaby')) {
-      const references = this.validReferenceFaces(baby)
       for (let offset = 0; offset < rebuild.assetIds.length; offset += 128) {
         requireValue(!this.closed, '宝宝照片回匹已中断。')
+        const references = this.validReferenceFaces(baby)
         const batch = rebuild.assetIds.slice(offset, offset + 128)
         this.store.transaction(() => { for (const assetId of batch) this.matchFaces(baby, assetId, groups.get(assetId) ?? [], references) })
         this.progress(job, `重新回匹${baby.name}的照片：${offset + batch.length}/${rebuild.assetIds.length}`)
@@ -1396,26 +1439,30 @@ export class MediaCatalog {
     const referenceFaces = retained ? baby.referenceFaces : [...baby.referenceFaces, { assetId, faceId }]
     const updated = { ...baby, referenceFaces, updatedAt: now() }
     this.store.put('familyBaby', updated)
+    const matchingVersion = this.babyMatchVersions.get(babyId)
     this.setBabyMembership(babyId, [assetId], true)
-    if (JSON.stringify(baby.referenceFaces) !== JSON.stringify(referenceFaces)) this.refreshBabyMatches(updated)
+    if (JSON.stringify(baby.referenceFaces) !== JSON.stringify(referenceFaces) && this.babyMatchVersions.get(babyId) === matchingVersion) this.refreshBabyMatches(updated)
     this.ensureAutomaticFaces(this.store.get<{ id: string; libraryId: string | null }>('workspace', 'current-library')?.libraryId ?? undefined)
   }
   private matchFaces(baby: BabyProfile, assetId: string, faces: FaceRecord[], references = this.validReferenceFaces(baby)): void {
     const previous = this.store.get<BabyDecision>('familyDecision', `${baby.id}:${assetId}`)
     if (previous?.origin === 'manual') return
-    if (!references.length) return
+    if (!references.length) {
+      if (previous?.origin === 'recognition') this.store.put('familyDecision', { ...previous, state: 'unconfirmed', score: undefined, updatedAt: now() })
+      return
+    }
     const clearFaces = faces.filter(face => this.clearReference(face))
-    const scoreFor = (values: FaceRecord[]) => Math.max(-1, ...values.flatMap(face => references.map(reference => faceSimilarity(face.embedding, reference.embedding))))
-    const score = scoreFor(clearFaces), automaticScore = scoreFor(clearFaces.filter(face => !face.reviewRequired))
+    const evidence = babyFaceEvidence(clearFaces, references), score = evidence.score
     // 补检及旋转兜底人脸必须人工确认，正常强匹配仍按原规则自动加入。
-    if (score >= 0.4) this.store.put('familyDecision', { id: `${baby.id}:${assetId}`, babyId: baby.id, assetId, origin: 'recognition', state: baby.autoMatch && automaticScore >= 0.65 ? 'included' : 'candidate', score, updatedAt: now() } satisfies BabyDecision)
+    // 自动加入还要求同一目标脸获得两张独立且非补检参考照片的强支持。
+    if (score >= 0.4) this.store.put('familyDecision', { id: `${baby.id}:${assetId}`, babyId: baby.id, assetId, origin: 'recognition', state: baby.autoMatch && evidence.automatic ? 'included' : evidence.candidate ? 'candidate' : 'unconfirmed', score, updatedAt: now() } satisfies BabyDecision)
     else if (previous?.origin === 'recognition') this.store.put('familyDecision', { ...previous, state: 'unconfirmed', score, updatedAt: now() })
   }
   /** 缓存重新匹配按块让出工作线程，不重新检测，也不覆盖人工归属。 */
   private matchStatus(baby: BabyProfile, assets: CatalogAsset[], libraryId: string | undefined, scope: 'library' | 'all', decisions = this.store.list<BabyDecision>('familyDecision'), faceMetadata = this.store.listFaceMetadata<FaceMetadata>(true)): BabyMatchStatus {
     const assetIds = new Set(assets.map(asset => asset.id)), related = decisions.filter(item => item.babyId === baby.id && assetIds.has(item.assetId))
     const faceMap = new Map(faceMetadata.map(face => [face.id, face])), faceAssets = new Set(faceMetadata.map(face => face.assetId))
-    const validReferences = baby.referenceFaces.filter(reference => { const face = faceMap.get(reference.faceId); return face?.assetId === reference.assetId && face.embeddingValid && this.clearFaceBox(face) && this.assets.get(reference.assetId)?.locations.some(location => this.activeLocation(location)) }).length
+    const validReferences = baby.referenceFaces.filter(reference => { const face = faceMap.get(reference.faceId); return !this.excludedBabyReference(baby.id, reference.assetId) && face?.assetId === reference.assetId && face.embeddingValid && this.clearFaceBox(face) && this.assets.get(reference.assetId)?.locations.some(location => this.activeLocation(location)) }).length
     const rebuilds = this.pendingFaceRebuilds().filter(rebuild => rebuild.assetIds.some(id => assetIds.has(id)))
     const rebuilding = rebuilds.length > 0, running = rebuilding && this.store.list<FamilyJob>('familyJob').some(job => job.kind === 'faces' && job.state === 'running' && rebuilds.some(rebuild => rebuild.id === job.libraryId))
     return { babyId: baby.id, scope, ...(libraryId ? { libraryId } : {}), state: rebuilding ? running ? 'running' : 'error' : 'done', ...(rebuilding ? { rebuilding: true, error: running ? '正在重建人脸，宝宝新结果将在重建完成后更新。' : '人脸重建已中断，请继续重建；重扫前宝宝结果仍可浏览。' } : {}), processed: rebuilding ? assets.filter(asset => asset.faceState !== 'pending').length : 0, total: assets.length, included: related.filter(item => item.state === 'included').length, candidates: related.filter(item => item.state === 'candidate').length, addedIncluded: 0, addedCandidates: 0, validReferences, invalidReferences: baby.referenceFaces.length - validReferences, coverage: { total: assets.length, done: assets.filter(asset => asset.faceState === 'done').length, pending: assets.filter(asset => asset.faceState === 'pending').length, error: assets.filter(asset => asset.faceState === 'error').length, noFaces: assets.filter(asset => asset.faceState === 'done' && !faceAssets.has(asset.id)).length, supplementPending: assets.filter(asset => this.needsFaceSupplement(asset, faceAssets)).length } }
@@ -1430,9 +1477,10 @@ export class MediaCatalog {
     requireValue(!this.pendingFaceRebuilds().some(rebuild => rebuild.assetIds.some(id => assetIds.has(id))), '人脸重建尚未完成，请先继续重建；重扫前宝宝结果仍可浏览和人工确认。', 409)
     const status = this.matchStatus(baby, assets, libraryId, scope), references = this.validReferenceFaces(baby)
     const version = (this.babyMatchVersions.get(baby.id) ?? 0) + 1; this.babyMatchVersions.set(baby.id, version)
-    const signature = JSON.stringify([baby.autoMatch, baby.referenceFaces]), faceMap = new Map<string, FaceRecord[]>()
+    const signatureFor = (profile: BabyProfile) => JSON.stringify([profile.autoMatch, profile.referenceFaces, profile.referenceFaces.map(reference => this.excludedBabyReference(profile.id, reference.assetId))])
+    const signature = signatureFor(baby), faceMap = new Map<string, FaceRecord[]>()
     for (const face of this.store.list<FaceRecord>('familyFace')) { const group = faceMap.get(face.assetId) ?? []; group.push(face); faceMap.set(face.assetId, group) }
-    const current = () => !this.closed && this.babyMatchVersions.get(baby.id) === version && JSON.stringify([this.baby(baby.id).autoMatch, this.baby(baby.id).referenceFaces]) === signature && (libraryId === undefined || Boolean(this.store.get<Library>('library', libraryId)?.enabled))
+    const current = () => !this.closed && this.babyMatchVersions.get(baby.id) === version && signatureFor(this.baby(baby.id)) === signature && (libraryId === undefined || Boolean(this.store.get<Library>('library', libraryId)?.enabled))
     const job: FamilyJob | undefined = assets.length > 32 ? { id: randomUUID(), kind: 'matching', babyId: baby.id, state: 'running', processed: 0, total: assets.length, label: `匹配${baby.name}的缓存照片与视频`, error: '', ...(libraryId ? { libraryId } : {}) } : undefined
     status.state = 'running'; if (job) { status.jobId = job.id; this.store.put('familyJob', job) }; this.babyMatching.set(baby.id, status)
     const process = async () => {
@@ -1539,13 +1587,18 @@ export class MediaCatalog {
         if (previous && previous.autoMatch !== baby.autoMatch) this.refreshBabyMatches(baby)
       }
     }
+    const changedReferences = new Map<string, { baby: BabyProfile; signature: string }>()
     for (const incoming of request.decisions) {
       if (incoming?.origin === 'recognition') continue
       requireValue(incoming && incoming.origin === 'manual' && /^[a-f0-9]{64}-\d+$/.test(incoming.assetId) && /^[a-zA-Z0-9-]{1,80}$/.test(incoming.babyId) && validTime(incoming.updatedAt) && ['included', 'excluded'].includes(incoming.state), '相册归属同步数据无效。')
-      this.baby(incoming.babyId)
+      const baby = this.baby(incoming.babyId)
       const id = `${incoming.babyId}:${incoming.assetId}`, previous = this.store.get<BabyDecision>('familyDecision', id)
-      if (!previous || previous.origin === 'recognition' || Date.parse(incoming.updatedAt) > Date.parse(previous.updatedAt)) this.store.put('familyDecision', { id, babyId: incoming.babyId, assetId: incoming.assetId, state: incoming.state, origin: 'manual', updatedAt: new Date(incoming.updatedAt).toISOString() } satisfies BabyDecision)
+      if (!previous || previous.origin === 'recognition' || Date.parse(incoming.updatedAt) > Date.parse(previous.updatedAt)) {
+        if (baby.referenceFaces.some(reference => reference.assetId === incoming.assetId) && !changedReferences.has(baby.id)) changedReferences.set(baby.id, { baby, signature: this.validReferenceSignature(baby) })
+        this.store.put('familyDecision', { id, babyId: incoming.babyId, assetId: incoming.assetId, state: incoming.state, origin: 'manual', updatedAt: new Date(incoming.updatedAt).toISOString() } satisfies BabyDecision)
+      }
     }
+    for (const { baby, signature } of changedReferences.values()) if (signature !== this.validReferenceSignature(baby)) this.refreshBabyMatches(baby, 'all')
     for (const incoming of request.dates ?? []) {
       requireValue(incoming && /^[a-f0-9]{64}-\d+$/.test(incoming.assetId) && validDate(incoming.date) && validTime(incoming.updatedAt), '拍摄日期同步数据无效。')
       const previous = this.store.get<FamilyDate & { id: string }>('familyDate', incoming.assetId)

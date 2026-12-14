@@ -14,6 +14,7 @@ import 'package:momentnest_mobile/transfer_controller.dart';
 
 Json syntheticFace(String id, {int axis = 0}) => {
   'id': id,
+  'score': 0.95,
   'x': 0.1,
   'y': 0.1,
   'width': 0.25,
@@ -69,7 +70,7 @@ class ScanFamily extends FamilyController {
     bool persistRecord = true,
   }) async => assets[media.id]!;
   @override
-  Future<void> analyze(FamilyAsset asset) async {
+  Future<void> analyze(FamilyAsset asset, {bool supplement = false}) async {
     analyzed.add(asset.id);
     asset.data['faceState'] = 'done';
     asset.data['_faceModel'] = 'sface-mobile-v1';
@@ -146,7 +147,9 @@ void main() {
     await model.decide('baby', 'photo-119', 'excluded');
     final first = model.assets['photo-0']!;
     await model.reference(baby, first, first.faces.first);
-    expect(model.collection('baby'), hasLength(119));
+    expect(model.collection('baby', includeCandidates: true), hasLength(119));
+    expect(model.collection('baby'), hasLength(1));
+    expect(model.decision('baby', 'photo-1'), 'candidate');
     expect(model.decision('baby', 'photo-119'), 'excluded');
     expect(model.isReference('baby', 'photo-0'), isTrue);
     expect(model.notice, contains('新增 118 项'));
@@ -154,6 +157,7 @@ void main() {
       final asset = model.assets['photo-$index']!;
       await model.reference(baby, asset, asset.faces.first);
     }
+    expect(model.collection('baby'), hasLength(119));
     final overflow = model.assets['photo-20']!;
     await expectLater(
       model.reference(baby, overflow, overflow.faces.first),

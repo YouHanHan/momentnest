@@ -30,7 +30,11 @@ const dateLabel = (asset: MediaAsset) => ({ capture: '拍摄日期', creation: '
 </template>
 
 <style scoped>
-.media-candidate{position:absolute;left:6px;bottom:6px;padding:3px 6px;border-radius:4px;background:rgba(255,255,255,.94);color:#89672d;font-size:11px;line-height:1.4;pointer-events:none}.media-age~.media-candidate{bottom:34px}
-.media-confirmed{color:var(--theme-primary-text)}.media-automatic{color:var(--theme-secondary)}.media-reference{position:absolute;left:6px;top:38px;padding:2px 5px;border-radius:4px;background:color-mix(in srgb,var(--theme-raised) 90.98%,transparent);color:var(--theme-primary-text);font-size:10px;pointer-events:none}
-.media-candidate.above-growth-stamp{bottom:auto;top:6px;left:36px;max-width:calc(100% - 72px);white-space:nowrap;font-size:9px;padding:2px 4px}
+/* 磨砂半透明状态胶囊，不以大块实心白底遮挡照片主体。 */
+.media-candidate{position:absolute;left:7px;bottom:7px;padding:2px 8px;border-radius:999px;background:rgba(196,126,40,.88);color:#fff;font-size:10px;font-weight:600;line-height:1.45;letter-spacing:.01em;pointer-events:none;backdrop-filter:blur(6px);box-shadow:0 1px 4px rgba(44,34,29,.18)}
+.media-age~.media-candidate{bottom:34px}
+.media-confirmed{background:rgba(62,128,97,.86);color:#fff}
+.media-automatic{background:rgba(44,34,29,.54);color:#fff}
+.media-reference{position:absolute;left:7px;top:36px;padding:2px 7px;border-radius:999px;background:rgba(216,111,82,.9);color:#fff;font-size:9.5px;font-weight:600;line-height:1.4;pointer-events:none;backdrop-filter:blur(6px);box-shadow:0 1px 4px rgba(44,34,29,.16)}
+.media-candidate.above-growth-stamp{bottom:auto;top:7px;left:36px;max-width:calc(100% - 72px);white-space:nowrap;font-size:9.5px;padding:2px 7px}
 </style>

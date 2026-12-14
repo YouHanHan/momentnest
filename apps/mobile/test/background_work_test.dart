@@ -453,4 +453,38 @@ void main() {
     expect(model.checking, isFalse);
     expect(model.checkNotice, contains('合成系统后台时限'));
   });
+
+  test('批量核对在后台可继续，系统停止时整批迟到结果不落盘', () async {
+    final entered = Completer<Json>(), response = Completer<Json>();
+    var requests = 0;
+    final model = backup.CheckController((data) async {
+      if (++requests == 1) return backup.result(data);
+      entered.complete(data);
+      return response.future;
+    }, backgroundWork: background);
+    addTearDown(model.dispose);
+    model.photos = [
+      for (var index = 0; index < 25; index++) backup.photo('item-$index', 2),
+    ];
+    model.monthProgress.reset(25);
+    final job = model.checkPhotos();
+    final request = await entered.future;
+    expect(request['assets'], hasLength(20));
+    model.foreground(false);
+    expect(model.checking, isTrue);
+    expect(background.allows(BackgroundTask.backupCheck), isTrue);
+    await interrupt();
+    response.complete(backup.result(request));
+    await job;
+    expect(requests, 2);
+    expect(model.inspected, [
+      for (var index = 0; index < 21; index++) 'item-$index',
+    ]);
+    expect((model.store as backup.MemoryStore).saved['computer:first']!.keys, [
+      'item-0',
+    ]);
+    expect(model.monthProgress.pending, 1);
+    expect(model.checking, isFalse);
+    expect(model.checkNotice, contains('合成系统后台时限'));
+  });
 }
