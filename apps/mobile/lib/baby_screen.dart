@@ -694,7 +694,7 @@ class _BabyScreenState extends State<BabyScreen> {
         final scroll = buttonWidth * labels.length + 12 > constraints.maxWidth;
         final buttons = <Widget>[];
         for (final entry in labels.entries) {
-          if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 4));
+          if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 2));
           final selected = scope == entry.key;
           final button = Semantics(
             selected: selected,
@@ -709,12 +709,18 @@ class _BabyScreenState extends State<BabyScreen> {
                 style: TextButton.styleFrom(
                   minimumSize: const Size(48, 48),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  backgroundColor: selected ? gallerySelected : null,
-                  foregroundColor: selected ? galleryInk : galleryMuted,
+                  backgroundColor: selected
+                      ? gallerySurface
+                      : Colors.transparent,
+                  foregroundColor: selected ? galleryAccent : galleryMuted,
+                  elevation: selected ? 0.5 : 0,
+                  shadowColor: const Color(0x1F50301E),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  textStyle: style,
+                  textStyle: style.copyWith(
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
                 ),
                 onPressed: () => setState(() => scope = entry.key),
                 child: Text(entry.value, maxLines: 1),
@@ -729,13 +735,20 @@ class _BabyScreenState extends State<BabyScreen> {
         }
         final row = Row(children: buttons);
         return Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: scroll
-              ? SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: row,
-                )
-              : row,
+          padding: const EdgeInsets.only(top: 2),
+          child: Container(
+            padding: const EdgeInsets.all(1),
+            decoration: BoxDecoration(
+              color: gallerySegmentTrack,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: scroll
+                ? SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: row,
+                  )
+                : row,
+          ),
         );
       },
     );
@@ -825,7 +838,7 @@ class _BabyScreenState extends State<BabyScreen> {
         : null;
     return InkWell(
       key: ValueKey('baby-media-${asset.id}'),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       onTap: selecting && asset.kind != 'photo'
           ? null
           : () => selecting
@@ -835,7 +848,7 @@ class _BabyScreenState extends State<BabyScreen> {
           ? null
           : () => toggleWatermarkSelection(asset),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -861,79 +874,106 @@ class _BabyScreenState extends State<BabyScreen> {
             ),
             if (selecting && asset.kind == 'photo')
               Positioned(
-                left: 4,
-                top: 4,
+                left: 5,
+                top: 5,
                 child: Icon(
                   watermarkSelection.contains(asset.id)
                       ? Icons.check_circle
                       : Icons.radio_button_unchecked,
                   color: watermarkSelection.contains(asset.id)
-                      ? galleryAccent
+                      ? galleryPrimary
                       : Colors.white,
-                  size: 24,
+                  size: 23,
+                  shadows: const [Shadow(color: Colors.black38, blurRadius: 4)],
                 ),
               ),
             if (model.isFavorite(asset))
               const Positioned(
                 bottom: 6,
                 right: 6,
-                child: Icon(Icons.favorite, color: Colors.white, size: 18),
+                child: Icon(
+                  Icons.favorite,
+                  color: Colors.white,
+                  size: 17,
+                  shadows: [Shadow(color: Colors.black38, blurRadius: 4)],
+                ),
               ),
             if (baby != null &&
                 (scope == 'review' ||
                     model.decision(baby.id, asset.id) != null))
               Positioned(
-                right: 4,
-                top: 4,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: galleryPhotoBadge,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 2,
-                    ),
-                    child: Text(
-                      scope == 'review'
-                          ? model.reviewReason(baby.id, asset)!
-                          : babyStatusLabel(
-                              model.decisions['${baby.id}:${asset.id}'],
-                            ),
-                      style: const TextStyle(color: galleryInk, fontSize: 10),
-                    ),
-                  ),
+                right: 5,
+                top: 5,
+                child: Builder(
+                  builder: (_) {
+                    final label = scope == 'review'
+                        ? model.reviewReason(baby.id, asset)!
+                        : babyStatusLabel(
+                            model.decisions['${baby.id}:${asset.id}'],
+                          );
+                    final badgeColor = label == '人工确认'
+                        ? galleryBadgeBacked
+                        : label == '疑似' || scope == 'review'
+                        ? galleryBadgeWarn
+                        : galleryPhotoBadge;
+                    return DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: badgeColor,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          label,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             if (baby != null && model.isReference(baby.id, asset.id))
               Positioned(
-                right: 4,
+                right: 5,
                 top: displayText == null ? null : 28,
-                bottom: displayText == null ? 4 : null,
+                bottom: displayText == null ? 5 : null,
                 child: const DecoratedBox(
-                  decoration: BoxDecoration(color: galleryPhotoBadge),
+                  decoration: BoxDecoration(
+                    color: galleryBadgeAccent,
+                    borderRadius: BorderRadius.all(Radius.circular(999)),
+                  ),
                   child: Padding(
-                    padding: EdgeInsets.all(3),
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     child: Text(
                       '已作参考',
-                      style: TextStyle(color: galleryInk, fontSize: 10),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
               ),
             if (asset.kind == 'video')
               Positioned(
-                left: 6,
-                bottom: 6,
+                left: 5,
+                bottom: 5,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: galleryPhotoBadge,
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: BorderRadius.circular(999),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
+                      horizontal: 6,
                       vertical: 2,
                     ),
                     child: Row(
@@ -941,18 +981,19 @@ class _BabyScreenState extends State<BabyScreen> {
                       children: [
                         const Icon(
                           Icons.videocam,
-                          color: galleryInk,
-                          size: 14,
+                          color: Colors.white,
+                          size: 13,
                         ),
                         if (asset.data['duration'] is num &&
                             (asset.data['duration'] as num).isFinite &&
                             (asset.data['duration'] as num) > 0) ...[
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 3),
                           Text(
                             '${((asset.data['duration'] as num).toInt() ~/ 60).toString().padLeft(2, '0')}:${((asset.data['duration'] as num).toInt() % 60).toString().padLeft(2, '0')}',
                             style: const TextStyle(
-                              color: galleryInk,
-                              fontSize: 11,
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
@@ -1218,75 +1259,118 @@ class _BabyScreenState extends State<BabyScreen> {
               children: [
                 if (baby != null)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    decoration: BoxDecoration(color: gallerySelected, borderRadius: BorderRadius.circular(14)),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFFFFFFFF), Color(0xFFFFF5EC)],
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x14B06646),
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
                     child: Row(
                       children: [
-                      Tooltip(
-                        message: '更换头像',
-                        child: InkWell(
-                          key: const ValueKey('baby-avatar'),
-                          customBorder: const CircleBorder(),
-                          onTap: () =>
-                              model.action(() => model.chooseAvatar(baby)),
-                          child: baby.avatarPath == null
-                              ? referenceAvatar(referenceAsset, referenceFace)
-                              : CircleAvatar(
-                                  radius: 24,
-                                  backgroundImage: FileImage(
-                                    File(baby.avatarPath!),
-                                  ),
-                                  onBackgroundImageError: (_, _) {},
-                                  child: const SizedBox.shrink(),
+                        Tooltip(
+                          message: '更换头像',
+                          child: InkWell(
+                            key: const ValueKey('baby-avatar'),
+                            customBorder: const CircleBorder(),
+                            onTap: () =>
+                                model.action(() => model.chooseAvatar(baby)),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 2,
                                 ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: InkWell(
-                          onTap: model.babies.length > 1
-                              ? showBabyPicker
-                              : null,
-                          borderRadius: BorderRadius.circular(8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      baby.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x26B06646),
+                                    blurRadius: 6,
+                                    offset: Offset(0, 2),
                                   ),
-                                  if (model.babies.length > 1)
-                                    const Icon(Icons.expand_more, size: 18),
                                 ],
                               ),
-                              Text(
-                                ageAt(baby.birthday, dateLabel(DateTime.now())),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  color: galleryMuted,
-                                ),
-                              ),
-                            ],
+                              child: baby.avatarPath == null
+                                  ? referenceAvatar(
+                                      referenceAsset,
+                                      referenceFace,
+                                    )
+                                  : CircleAvatar(
+                                      radius: 22,
+                                      backgroundImage: FileImage(
+                                        File(baby.avatarPath!),
+                                      ),
+                                      onBackgroundImageError: (_, _) {},
+                                      child: const SizedBox.shrink(),
+                                    ),
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        key: const ValueKey('baby-edit-profile'),
-                        tooltip: '编辑档案',
-                        onPressed: () => editBaby(baby),
-                        icon: const Icon(Icons.edit_outlined, size: 20),
-                      ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: InkWell(
+                            onTap: model.babies.length > 1
+                                ? showBabyPicker
+                                : null,
+                            borderRadius: BorderRadius.circular(8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        baby.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w700,
+                                          color: galleryInk,
+                                        ),
+                                      ),
+                                    ),
+                                    if (model.babies.length > 1)
+                                      const Icon(
+                                        Icons.expand_more,
+                                        size: 18,
+                                        color: galleryMuted,
+                                      ),
+                                  ],
+                                ),
+                                Text(
+                                  ageAt(
+                                    baby.birthday,
+                                    dateLabel(DateTime.now()),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: galleryAccent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          key: const ValueKey('baby-edit-profile'),
+                          tooltip: '编辑档案',
+                          color: galleryMuted,
+                          onPressed: () => editBaby(baby),
+                          icon: const Icon(Icons.edit_outlined, size: 20),
+                        ),
                       ],
                     ),
                   ),
@@ -1352,39 +1436,47 @@ class _BabyScreenState extends State<BabyScreen> {
                                   !allMonths &&
                                   scope != 'library' &&
                                   month == chosenMonth;
-                              return InkWell(
-                                key: ValueKey('growth-month-$month'),
-                                onTap: () => setState(() {
-                                  selectedAgeMonth = month;
-                                  allMonths = false;
-                                }),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    border: Border(
-                                      bottom: BorderSide(
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 3,
+                                  vertical: 8,
+                                ),
+                                child: InkWell(
+                                  key: ValueKey('growth-month-$month'),
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () => setState(() {
+                                    selectedAgeMonth = month;
+                                    allMonths = false;
+                                  }),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? galleryPrimary
+                                          : gallerySurface,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
                                         color: selected
-                                            ? galleryAccent
-                                            : Colors.transparent,
-                                        width: 2,
+                                            ? galleryPrimary
+                                            : galleryLine,
                                       ),
                                     ),
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      '$month个月',
-                                      maxLines: 1,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: selected
-                                            ? galleryInk
-                                            : galleryMuted,
-                                        fontWeight: selected
-                                            ? FontWeight.w600
-                                            : FontWeight.w400,
+                                    child: Center(
+                                      child: Text(
+                                        '$month个月',
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: selected
+                                              ? galleryOnPrimary
+                                              : galleryInk,
+                                          fontWeight: selected
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                        ),
                                       ),
                                     ),
                                   ),

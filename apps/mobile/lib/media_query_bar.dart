@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
+import 'gallery_style.dart';
+
 /// 两个相册共用搜索、日期排序和收藏入口，输入停顿后再查询。
 class MediaQueryBar extends StatefulWidget {
   const MediaQueryBar({
@@ -64,44 +66,53 @@ class _MediaQueryBarState extends State<MediaQueryBar> {
     child: Column(
       children: [
         if (expanded)
-          TextField(
-            key: ValueKey('${widget.prefix}-search'),
-            controller: input,
-            maxLength: 200,
-            decoration: InputDecoration(
-              hintText: '搜索文件名',
-              counterText: '',
-              isDense: true,
-              prefixIcon: const Icon(Icons.search, size: 20),
-              suffixIcon: input.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: '清空搜索',
-                      onPressed: () {
-                        debounce?.cancel();
-                        input.clear();
-                        setState(() {});
-                        widget.onSearch('');
-                      },
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: TextField(
+              key: ValueKey('${widget.prefix}-search'),
+              controller: input,
+              maxLength: 200,
+              decoration: InputDecoration(
+                hintText: '搜索文件名',
+                counterText: '',
+                isDense: true,
+                prefixIcon: const Icon(Icons.search, size: 20),
+                suffixIcon: input.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: '清空搜索',
+                        onPressed: () {
+                          debounce?.cancel();
+                          input.clear();
+                          setState(() {});
+                          widget.onSearch('');
+                        },
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+              ),
+              onChanged: changed,
+              onSubmitted: (value) {
+                debounce?.cancel();
+                widget.onSearch(value);
+              },
             ),
-            onChanged: changed,
-            onSubmitted: (value) {
-              debounce?.cancel();
-              widget.onSearch(value);
-            },
           ),
         Row(
           children: [
             if (widget.leading != null)
-              Expanded(child: widget.leading!)
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: widget.leading!,
+                ),
+              )
             else
               const Spacer(),
             IconButton(
               key: ValueKey('${widget.prefix}-open-search'),
               visualDensity: VisualDensity.compact,
               tooltip: expanded ? '收起搜索' : '搜索文件名',
+              color: expanded ? galleryAccent : galleryMuted,
               onPressed: () {
                 if (expanded) {
                   debounce?.cancel();
@@ -110,7 +121,7 @@ class _MediaQueryBarState extends State<MediaQueryBar> {
                 }
                 setState(() => expanded = !expanded);
               },
-              icon: Icon(expanded ? Icons.search_off : Icons.search),
+              icon: Icon(expanded ? Icons.search_off : Icons.search, size: 21),
             ),
             if (widget.showFavorites)
               IconButton(
@@ -118,8 +129,13 @@ class _MediaQueryBarState extends State<MediaQueryBar> {
                 visualDensity: VisualDensity.compact,
                 tooltip: widget.favoritesOnly ? '显示全部媒体' : '只看收藏',
                 isSelected: widget.favoritesOnly,
-                icon: const Icon(Icons.favorite_outline),
-                selectedIcon: const Icon(Icons.favorite),
+                color: galleryMuted,
+                icon: const Icon(Icons.favorite_outline, size: 21),
+                selectedIcon: const Icon(
+                  Icons.favorite,
+                  size: 21,
+                  color: galleryPrimary,
+                ),
                 onPressed: widget.onFavorites == null
                     ? null
                     : () => widget.onFavorites!(!widget.favoritesOnly),
@@ -133,12 +149,34 @@ class _MediaQueryBarState extends State<MediaQueryBar> {
                 PopupMenuItem(value: false, child: Text('最新在前')),
                 PopupMenuItem(value: true, child: Text('最早在前')),
               ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Container(
+                margin: const EdgeInsets.only(left: 2),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: gallerySurface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: galleryLine),
+                ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(widget.oldestFirst ? '最早在前' : '最新在前'),
-                    const Icon(Icons.expand_more, size: 18),
+                    Text(
+                      widget.oldestFirst ? '最早在前' : '最新在前',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: galleryInk,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(
+                      Icons.expand_more,
+                      size: 16,
+                      color: galleryMuted,
+                    ),
                   ],
                 ),
               ),

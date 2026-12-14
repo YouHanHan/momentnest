@@ -235,7 +235,7 @@ onUnmounted(()=>{clearInterval(timer);previewSequence++})
 <template>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="header-brand"><span class="brand-symbol"><img class="brand-logo" :src="momentnestLogo" alt="拾光匣" width="28" height="28" /></span><strong>拾光匣</strong></div>
+      <div class="header-brand"><span class="brand-symbol"><img class="brand-logo" :src="momentnestLogo" alt="拾光匣" width="30" height="30" /></span><span class="brand-title-group"><strong>拾光匣</strong><small>MomentNest</small></span></div>
       <nav class="module-navigation" aria-label="功能模块">
         <button aria-label="照片与视频" title="照片与视频" :class="{selected:module==='library'&&!settingsOpen}" @click="setModule('library')"><UiIcon :name="module==='library'&&!settingsOpen?'photo-filled':'photo'" /><span>照片与视频</span></button>
         <button aria-label="宝宝相册" title="宝宝相册" :class="{selected:module==='baby'&&!settingsOpen}" @click="setModule('baby')"><UiIcon name="baby" /><span>宝宝相册</span></button>
@@ -322,9 +322,15 @@ onUnmounted(()=>{clearInterval(timer);previewSequence++})
 </template>
 
 <style scoped>
-.brand-logo{display:block;width:100%;height:100%;object-fit:contain}
-.app-version{display:block;flex:none;margin:4px 0 0;color:var(--theme-secondary);font-size:10px;line-height:1.6;text-align:center;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.brand-logo{display:block;width:100%;height:100%;object-fit:contain;border-radius:7px}
+.brand-title-group{display:flex;flex-direction:column;min-width:0;line-height:1.15}
+.brand-title-group strong{font-size:16px;font-weight:700;color:var(--theme-ink);letter-spacing:.01em}
+.brand-title-group small{font-size:10px;color:var(--theme-muted);letter-spacing:.04em;margin-top:1px}
+.app-version{display:block;flex:none;margin:6px 0 0;color:var(--theme-muted);font-size:10px;line-height:1.6;text-align:center;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;opacity:.85}
 .about-version{margin-left:8px;font-variant-numeric:tabular-nums}
-.library-switcher-trigger{display:flex;align-items:center;gap:12px;min-width:0}
-.processing-records-entry{display:flex;align-items:center;gap:6px;flex:none;min-height:32px;padding:5px 9px;border:1px solid var(--theme-line);border-radius:7px;background:var(--theme-surface);color:var(--theme-secondary);font-size:11px;white-space:nowrap}.processing-records-entry:hover{background:var(--theme-raised)}.processing-records-badge{display:grid;place-items:center;min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:var(--theme-raised);color:var(--theme-primary-text);font-size:10px;font-weight:500}.processing-records-unread{width:6px;height:6px;flex:none;border-radius:50%;background:#ad7949}@media(max-width:450px){.processing-records-entry{gap:5px;padding:5px 7px}.processing-records-entry>.ui-icon{display:none}}
+.library-switcher-trigger{display:inline-flex;align-items:center;gap:8px;min-width:0;padding:2px 10px 2px 12px;border-radius:999px;border:1px solid var(--theme-line);background:var(--theme-background);transition:border-color .15s ease,background .15s ease}
+.library-switcher-trigger:hover{border-color:var(--theme-line-strong);background:var(--theme-raised)}
+.processing-records-entry{display:flex;align-items:center;gap:6px;flex:none;min-height:32px;padding:5px 11px;border:1px solid var(--theme-line);border-radius:999px;background:var(--theme-surface);color:var(--theme-secondary);font-size:11px;font-weight:500;white-space:nowrap;transition:background .15s ease,border-color .15s ease,color .15s ease}.processing-records-entry:hover{background:var(--theme-selected);border-color:var(--theme-line-strong);color:var(--theme-primary-text)}.processing-records-badge{display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--theme-primary);color:var(--theme-on-primary);font-size:10px;font-weight:600}.processing-records-unread{width:6px;height:6px;flex:none;border-radius:50%;background:var(--theme-primary)}
+@media(max-width:760px){.brand-title-group{display:none}.library-switcher-trigger{padding:2px 8px}}
+@media(max-width:450px){.processing-records-entry{gap:5px;padding:5px 8px}.processing-records-entry>.ui-icon{display:none}}
 </style>
