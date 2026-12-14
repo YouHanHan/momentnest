@@ -15,7 +15,7 @@ class PreviewController extends FamilyController {
   @override
   Future<File?> fileFor(FamilyAsset asset) async => file;
   @override
-  Future<void> analyze(FamilyAsset asset) async {
+  Future<void> analyze(FamilyAsset asset, {bool supplement = false}) async {
     asset.data['faces'] = [face('replacement')];
     changed();
   }
@@ -23,6 +23,7 @@ class PreviewController extends FamilyController {
 
 Json face(String id) => {
   'id': id,
+  'score': 0.95,
   'x': 0.1,
   'y': 0.1,
   'width': 0.3,
@@ -41,7 +42,9 @@ BabyProfile baby() => BabyProfile({
 void main() {
   late File photo;
   setUp(() async {
-    final directory = await Directory.systemTemp.createTemp('momentnest-widget-');
+    final directory = await Directory.systemTemp.createTemp(
+      'momentnest-widget-',
+    );
     photo = File('${directory.path}/pixel.png');
     await photo.writeAsBytes(
       base64Decode(
@@ -81,6 +84,67 @@ void main() {
     await tester.pumpAndSettle();
     expect(invoked, 0);
     expect(find.text('拍摄日期早于宝宝出生日期，请先修正日期。'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('只在参考模式显示人脸，画面上下边缘均可点选并同步头像', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final transfer = TransferController();
+    final model = PreviewController(transfer, photo);
+    final profile = baby();
+    final asset = FamilyAsset({
+      'id': 'group',
+      '_localId': 'group',
+      'width': 360,
+      'height': 720,
+      'faces': [
+        {...face('top'), 'y': 0.01, 'height': 0.06},
+        {...face('bottom'), 'x': 0.6, 'y': 0.91, 'height': 0.08},
+      ],
+    });
+    model.babies[profile.id] = profile;
+    model.assets[asset.id] = asset;
+    addTearDown(() {
+      model.dispose();
+      transfer.dispose();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaPreview(controller: model, asset: asset, baby: profile),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('preview-face-0'));
+    final last = find.byKey(const ValueKey('preview-face-1'));
+    await choosePreviewTool(tester, 'preview-included');
+    expect(model.decision(profile.id, asset.id), 'included');
+    expect(first, findsNothing);
+    expect(profile.references, isEmpty);
+    await choosePreviewTool(tester, 'preview-reference');
+    List<bool> selections() => tester
+        .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+        .map((chip) => chip.selected)
+        .toList();
+    expect(selections(), [false, false]);
+    await tester.tapAt(tester.getCenter(last));
+    await tester.pumpAndSettle();
+    expect(selections(), [false, true]);
+    expect(find.text('已选人脸 2'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(first));
+    await tester.pumpAndSettle();
+    expect(selections(), [true, false]);
+    expect(find.text('已选人脸 1'), findsOneWidget);
+    await tester.tap(find.text('人脸 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选人脸 2'), findsOneWidget);
+    expect(profile.references, isEmpty);
+    await tester.tap(find.text('将选中人脸设为宝宝参考'));
+    await tester.pumpAndSettle();
+    expect(profile.references.single['faceId'], 'bottom');
+    expect(last, findsNothing);
     expect(tester.takeException(), isNull);
   });
 

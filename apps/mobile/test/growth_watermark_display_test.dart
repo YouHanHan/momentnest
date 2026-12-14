@@ -57,6 +57,7 @@ FamilyAsset displayPhoto(String id, [String? thumbnail]) => FamilyAsset({
   'faces': [
     {
       'id': 'face',
+      'score': 0.95,
       'x': 0.1,
       'y': 0.1,
       'width': 0.2,

@@ -1,12 +1,12 @@
 /* 基础组件沿用紧凑主题，历史原生输入样式不影响组件库内部结构。 */
 .ui-date-picker input.n-input__input-el,.ui-select input.n-base-selection-input__input{height:100%!important;min-height:0!important;max-width:100%;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;font:inherit!important;color:inherit!important;outline:none!important}
-.ui-date-picker .n-input,.ui-select .n-base-selection{min-height:32px;--n-border-radius:8px}
+.ui-date-picker .n-input,.ui-select .n-base-selection{min-height:32px;--n-border-radius:10px}
 .ui-select .n-base-selection-label{min-width:0}.ui-select .n-base-selection-label .n-base-selection-label__render-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.menu-trigger{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;min-height:34px;padding:0;border:1px solid var(--theme-line);border-radius:50%;background:var(--theme-surface);color:var(--theme-primary-text)}
-.menu-trigger:hover,.ui-popover[data-open=true] .menu-trigger{background:var(--theme-selected);border-color:var(--theme-line-strong)}
+.menu-trigger{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;min-height:34px;padding:0;border:1px solid var(--theme-line);border-radius:10px;background:var(--theme-surface);color:var(--theme-secondary);transition:background .15s ease,border-color .15s ease,color .15s ease}
+.menu-trigger:hover,.ui-popover[data-open=true] .menu-trigger{background:var(--theme-selected);border-color:var(--theme-line-strong);color:var(--theme-primary-text)}
 .ui-popover-content .tools-menu,.ui-popover-content.library-menu,.ui-popover-content .advanced-filter-fields{position:static;inset:auto;z-index:auto;max-width:calc(100vw - 52px);box-shadow:none;border:0;padding:2px;background:transparent}
 .ui-popover-content.library-menu{min-width:min(280px,calc(100vw - 52px));width:min(440px,calc(100vw - 52px));border-radius:0;padding:6px}
-.ui-popover-content .advanced-filter-fields{width:min(420px,calc(100vw - 52px));grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:8px}
+.ui-popover-content .advanced-filter-fields{width:min(420px,calc(100vw - 52px));grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding:6px 8px}
 .ui-popover-content .advanced-filter-fields>.text-button{grid-column:1/-1;text-align:left;justify-self:start;padding:4px 0}
 .ui-popover-content .gallery-actions{grid-column:1/-1;position:static;min-width:0;border-top:1px solid var(--theme-line);padding-top:8px}
 .ui-popover-content .tools-menu button{white-space:normal;min-height:34px}

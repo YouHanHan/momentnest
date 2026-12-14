@@ -309,8 +309,8 @@ test('同帧写入失败整体回滚，明确重试重新检测整帧并按几�
 test('宝宝回匹分批让出线程，中断后仍在归组阶段并用已检测特征完成余下回匹', async () => {
   const f = await fixture(), assets = []
   for (let index = 0; index < 130; index++) assets.push(await f.addAsset(`tail-${index}.jpg`))
-  f.addPerson('old-baby'); const oldReference = f.addFace(assets[0], 0, 'old-baby')
-  const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2023-01-01', autoMatch: true, referenceFaces: [{ assetId: assets[0].id, faceId: oldReference.id }], updatedAt: 'original' }
+  f.addPerson('old-baby'); const oldReference = f.addFace(assets[0], 0, 'old-baby'), independentReference = f.addFace(assets[1], 0, 'old-baby')
+  const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2023-01-01', autoMatch: true, referenceFaces: [{ assetId: assets[0].id, faceId: oldReference.id }, { assetId: assets[1].id, faceId: independentReference.id }], updatedAt: 'original' }
   f.store.put('familyBaby', baby)
   let firstCalls = 0, closing: Promise<void> | undefined, stopped = false
   const first = new MediaCatalog(f.store, f.data, 'test', undefined, { async ready() { return { ready: true, error: '' } }, async detect() { firstCalls++; return [detection()] } })

@@ -15,13 +15,38 @@ class BabyProfile {
       .toList();
 }
 
+/// 只接受完整且真实存在的自然日，避免解析器把越界日期滚到下个月。
+String? validFamilyDate(Object? value) {
+  if (value is! String || value.length != 10) return null;
+  final date = DateTime.tryParse(value);
+  return date != null && date.year > 0 && dateLabel(date) == value
+      ? value
+      : null;
+}
+
 class FamilyAsset {
   FamilyAsset(this.data);
   final Json data;
   String get id => data['id'] as String;
   String get filename => data['filename'] as String? ?? '媒体';
   String get kind => data['kind'] as String? ?? 'photo';
-  String? get date => data['date'] as String?;
+  String? get date => data['date'] is String ? data['date'] as String : null;
+
+  /// 自然月分组兼容仅存创建日的旧记录，不改变拍摄日期的确认状态。
+  String? get calendarDate {
+    final stored = validFamilyDate(date);
+    final source = data['dateSource'];
+    if (stored != null &&
+        (source == 'manual' ||
+            source == 'capture' ||
+            (source == null && data['dateConfirmed'] == true))) {
+      return stored;
+    }
+    return validFamilyDate(data['captureDate']) ??
+        stored ??
+        validFamilyDate(data['creationDate']);
+  }
+
   String? get localId => data['_localId'] as String?;
   String? get localPath => data['_path'] as String?;
   String? get thumbnailPath => data['_thumb'] as String?;
@@ -46,10 +71,7 @@ String? watermarkUnavailableReason(FamilyAsset asset, BabyProfile baby) {
       !{'capture', 'manual'}.contains(asset.data['dateSource'])) {
     return '拍摄日期待确认，请在照片信息中确认日期';
   }
-  final capture = DateTime.tryParse(asset.date!);
-  if (capture == null ||
-      '${capture.year.toString().padLeft(4, '0')}-${capture.month.toString().padLeft(2, '0')}-${capture.day.toString().padLeft(2, '0')}' !=
-          asset.date) {
+  if (validFamilyDate(asset.date) == null) {
     return '日期无效，请修改拍摄日期';
   }
   if (dayCountAt(baby.birthday, asset.date!) <= 0) return '拍摄日期早于出生日期，请修正日期';
@@ -69,15 +91,8 @@ String? growthWatermarkDisplayText(
       !{'capture', 'manual'}.contains(asset.data['dateSource'])) {
     return null;
   }
-  bool validDate(String? value) {
-    final date = DateTime.tryParse(value ?? '');
-    return date != null &&
-        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}' ==
-            value;
-  }
-
-  if (!validDate(baby.birthday) ||
-      !validDate(asset.date) ||
+  if (validFamilyDate(baby.birthday) == null ||
+      validFamilyDate(asset.date) == null ||
       dayCountAt(baby.birthday, asset.date!) <= 0) {
     return null;
   }
@@ -134,7 +149,8 @@ double cosineSimilarity(List<double> left, List<double> right) {
     rightNorm += right[index] * right[index];
   }
   if (leftNorm <= 0 || rightNorm <= 0) return -1;
-  return (product / sqrt(leftNorm * rightNorm)).clamp(-1.0, 1.0);
+  final similarity = product / sqrt(leftNorm * rightNorm);
+  return similarity.isFinite ? similarity.clamp(-1.0, 1.0) : -1;
 }
 
 /// 高置信自动归类，较弱匹配留给用户确认；不改变用户手动决定。

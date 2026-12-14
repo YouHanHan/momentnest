@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { PairingInfo, ReceiverState } from '../../shared/desktop-api'
+import type { AppUpdateState, PairingInfo, ReceiverState } from '../../shared/desktop-api'
 import type { DateSource, MediaAsset } from '../../shared/family'
+import AppUpdate from './components/AppUpdate.vue'
 import FamilyWorkspace from './components/FamilyWorkspace.vue'
 import MediaPreview from './components/MediaPreview.vue'
 import UiIcon from './components/UiIcon.vue'
@@ -17,6 +18,17 @@ const module = ref<Module>('library')
 const page=ref<Page>('all'),notice=ref(''),busy=ref(false),state=ref<ReceiverState|null>(null)
 const stateReadError=ref(''),refreshing=ref(false)
 const appVersion = ref(''), versionError = ref(''), versionLoading = ref(false)
+const updateState = ref<AppUpdateState>()
+const updateBadge = computed(() => {
+  switch (updateState.value?.phase) {
+    case 'downloading': return '下载中'
+    case 'verifying': return '校验中'
+    case 'ready': return '待安装'
+    case 'installing': return '安装中'
+    default: return '有新版'
+  }
+})
+let stopUpdates: (() => void) | undefined
 const libraryMenu = ref(false), settingsOpen = ref(false), transferDetail = ref('')
 const processingRecordsOpen = ref(false), processingStatus = ref({ running: 0, unread: false })
 const pairing=ref<PairingInfo|null>(null),preview=ref(''),currentTime=ref(Date.now())
@@ -99,6 +111,12 @@ function setModule(value: Module): void {
   settingsOpen.value = false
   module.value = value
   page.value = value === 'import' ? 'receive' : value === 'library' ? 'all' : 'timeline'
+}
+
+/** 已在设置页时回到更新入口，离开相册时保持原浏览位置。 */
+function showUpdate(): void {
+  if (settingsOpen.value) pageContent.value?.scrollTo({ top: 0 })
+  else settingsOpen.value = true
 }
 
 // 切换页面后从内容顶部开始，导航位置不随内容滚动。
@@ -228,20 +246,32 @@ function closeTransferPreview(): void {
   preview.value = ''; previewContext.value = null; previewAsset.value = null
   previewLoading.value = false; previewError.value = ''; previewActionError.value = ''
 }
+// 在应用层订阅，离开设置时保留进度，先到的推送优先于首次读取的快照。
+onMounted(async () => {
+  if (!api?.onUpdateState || !api.getUpdateState) return
+  stopUpdates = api.onUpdateState(state => { updateState.value = state })
+  try {
+    const initial = await api.getUpdateState()
+    updateState.value ??= initial
+  } catch (error) {
+    updateState.value ??= { phase: 'error', message: userError(error), received: 0, portable: false }
+  }
+})
 onMounted(()=>{void loadAppVersion();void refresh();timer=setInterval(()=>{currentTime.value=Date.now();void refresh()},2000)})
-onUnmounted(()=>{clearInterval(timer);previewSequence++})
+onUnmounted(()=>{stopUpdates?.();clearInterval(timer);previewSequence++})
 </script>
 
 <template>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="header-brand"><span class="brand-symbol"><img class="brand-logo" :src="momentnestLogo" alt="拾光匣" width="28" height="28" /></span><strong>拾光匣</strong></div>
+      <div class="header-brand"><span class="brand-symbol"><img class="brand-logo" :src="momentnestLogo" alt="拾光匣" width="30" height="30" /></span><span class="brand-title-group"><strong>拾光匣</strong><small>MomentNest</small></span></div>
       <nav class="module-navigation" aria-label="功能模块">
         <button aria-label="照片与视频" title="照片与视频" :class="{selected:module==='library'&&!settingsOpen}" @click="setModule('library')"><UiIcon :name="module==='library'&&!settingsOpen?'photo-filled':'photo'" /><span>照片与视频</span></button>
         <button aria-label="宝宝相册" title="宝宝相册" :class="{selected:module==='baby'&&!settingsOpen}" @click="setModule('baby')"><UiIcon name="baby" /><span>宝宝相册</span></button>
         <button aria-label="导入与归档" title="导入与归档" :class="{selected:module==='import'&&!settingsOpen}" @click="setModule('import')"><UiIcon name="transfer" /><span>导入与归档</span></button>
       </nav>
       <button aria-label="设置" title="设置" class="settings-link" :class="{selected:settingsOpen}" @click="settingsOpen=!settingsOpen"><UiIcon name="settings" /><span>设置</span></button>
+      <button v-if="updateState?.release" class="sidebar-update" aria-label="查看应用更新" :title="`查看应用更新 v${updateState.release.version}`" @click="showUpdate">{{updateBadge}}</button>
       <small class="app-version" :title="appVersion?`当前版本：${appVersion}`:versionError">{{appVersion?`v${appVersion}`:versionError?'版本未知':'读取版本…'}}</small>
     </aside>
     <main>
@@ -261,7 +291,7 @@ onUnmounted(()=>{clearInterval(timer);previewSequence++})
       <div ref="pageContent" class="page-content">
         <div v-if="notice" class="notice" role="alert">{{notice}}<button aria-label="关闭提示" @click="notice=''">×</button></div>
         <div v-if="state?.currentLibraryId&&!state.currentLibraryAvailable" class="notice" role="alert">当前照片库暂不可用：{{currentLibrary?.path}}。请连接硬盘，或从顶部切换照片库。</div>
-        <section v-if="!state" class="receiver-startup family-empty">
+        <section v-if="!state&&!settingsOpen" class="receiver-startup family-empty">
           <template v-if="stateReadError"><UiIcon name="folder" :size="38" /><h2>读取照片库失败</h2><p role="alert">{{stateReadError}}</p><button class="primary-button" :disabled="refreshing||!api" @click="refresh(true)">重新读取照片库</button></template>
           <UiLoading v-else label="正在读取照片库…" :size="24" />
         </section>
@@ -272,6 +302,7 @@ onUnmounted(()=>{clearInterval(timer);previewSequence++})
             <p>当前版本 <strong class="about-version">{{appVersion?`v${appVersion}`:versionLoading?'正在读取…':'暂时无法读取'}}</strong></p>
             <p v-if="versionError" role="alert">{{versionError}} <button class="text-button" :disabled="versionLoading||!api" @click="loadAppVersion">重新读取版本</button></p>
           </section>
+          <AppUpdate v-if="updateState" :state="updateState" />
           <section class="directory-panel"><div class="section-heading"><h2>接收服务</h2><button class="secondary-button" :disabled="busy||!state" @click="run(()=>api.setAccepting(!state!.accepting))">{{state?.accepting?'暂停接收':'继续接收'}}</button></div><p>{{state?.name??'正在启动'}} · {{state?.addresses.join(' / ')}}</p><button class="text-button" @click="settingsOpen=false;module='import';page='directories'">管理照片库与历史目录 →</button><details class="compact-help"><summary>原文件保留规则</summary><p>照片、视频、归档与水印副本均保留；移出相册、取消收藏及移除参考只修改记录。</p></details></section>
         </template>
         <div v-else-if="!state?.currentLibraryId" class="library-empty family-empty"><UiIcon name="folder" :size="38" /><h2>选择照片库文件夹</h2><p>直接查看这个文件夹中的照片与视频，也可以从其他目录或手机导入。</p><button class="primary-button" :disabled="busy" @click="chooseDirectory(false)">选择照片库文件夹</button><button v-if="enabledLibraries.length" class="text-button" @click="libraryMenu=true">使用已有照片库</button></div>
@@ -322,9 +353,18 @@ onUnmounted(()=>{clearInterval(timer);previewSequence++})
 </template>
 
 <style scoped>
-.brand-logo{display:block;width:100%;height:100%;object-fit:contain}
-.app-version{display:block;flex:none;margin:4px 0 0;color:var(--theme-secondary);font-size:10px;line-height:1.6;text-align:center;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.brand-logo{display:block;width:100%;height:100%;object-fit:contain;border-radius:7px}
+.brand-title-group{display:flex;flex-direction:column;min-width:0;line-height:1.15}
+.brand-title-group strong{font-size:16px;font-weight:700;color:var(--theme-ink);letter-spacing:.01em}
+.brand-title-group small{font-size:10px;color:var(--theme-muted);letter-spacing:.04em;margin-top:1px}
+.app-version{display:block;flex:none;margin:6px 0 0;color:var(--theme-muted);font-size:10px;line-height:1.6;text-align:center;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;opacity:.85}
 .about-version{margin-left:8px;font-variant-numeric:tabular-nums}
-.library-switcher-trigger{display:flex;align-items:center;gap:12px;min-width:0}
-.processing-records-entry{display:flex;align-items:center;gap:6px;flex:none;min-height:32px;padding:5px 9px;border:1px solid var(--theme-line);border-radius:7px;background:var(--theme-surface);color:var(--theme-secondary);font-size:11px;white-space:nowrap}.processing-records-entry:hover{background:var(--theme-raised)}.processing-records-badge{display:grid;place-items:center;min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:var(--theme-raised);color:var(--theme-primary-text);font-size:10px;font-weight:500}.processing-records-unread{width:6px;height:6px;flex:none;border-radius:50%;background:#ad7949}@media(max-width:450px){.processing-records-entry{gap:5px;padding:5px 7px}.processing-records-entry>.ui-icon{display:none}}
+.sidebar-update{align-self:center;flex:none;border:0;border-radius:12px;background:var(--theme-selected);color:var(--theme-primary-text);font-size:11px;font-weight:600;padding:5px 12px;margin-top:6px;white-space:nowrap}
+.sidebar-update:hover{background:var(--theme-selected-hover)}
+@media(max-width:760px){.sidebar-update{padding:5px 3px}}
+.library-switcher-trigger{display:inline-flex;align-items:center;gap:8px;min-width:0;padding:2px 10px 2px 12px;border-radius:999px;border:1px solid var(--theme-line);background:var(--theme-background);transition:border-color .15s ease,background .15s ease}
+.library-switcher-trigger:hover{border-color:var(--theme-line-strong);background:var(--theme-raised)}
+.processing-records-entry{display:flex;align-items:center;gap:6px;flex:none;min-height:32px;padding:5px 11px;border:1px solid var(--theme-line);border-radius:999px;background:var(--theme-surface);color:var(--theme-secondary);font-size:11px;font-weight:500;white-space:nowrap;transition:background .15s ease,border-color .15s ease,color .15s ease}.processing-records-entry:hover{background:var(--theme-selected);border-color:var(--theme-line-strong);color:var(--theme-primary-text)}.processing-records-badge{display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--theme-primary);color:var(--theme-on-primary);font-size:10px;font-weight:600}.processing-records-unread{width:6px;height:6px;flex:none;border-radius:50%;background:var(--theme-primary)}
+@media(max-width:760px){.brand-title-group{display:none}.library-switcher-trigger{padding:2px 8px}}
+@media(max-width:450px){.processing-records-entry{gap:5px;padding:5px 8px}.processing-records-entry>.ui-icon{display:none}}
 </style>

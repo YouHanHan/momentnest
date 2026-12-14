@@ -165,3 +165,59 @@
 .app-shell .topbar{padding-right:max(22px,calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 14px))}
 .media-kind-filter{margin-left:0}.media-search-toolbar>.advanced-filters{margin-left:auto}.gallery-tools.advanced-filters>summary{border:1px solid var(--theme-line);background:var(--theme-surface)}.gallery-actions{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1;min-width:0;box-shadow:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:8px 0 0;margin-top:4px}.gallery-actions button{white-space:normal;font-size:11px;min-width:0}.advanced-filter-fields>.text-button{align-self:end}
 @media(max-width:760px){.app-shell .topbar{padding-right:max(14px,calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 10px))}}
+
+/* 暖霞奶油相册视觉体系：纯净白边栏与卡片 + 晨光奶白画布 + 暖霞珊瑚主强调色。 */
+.app-shell{grid-template-columns:176px minmax(0,1fr);background:var(--theme-background)}
+.app-shell>.sidebar{background:var(--theme-surface);padding:0 12px 16px;border-right:1px solid var(--theme-line)}
+.header-brand{height:56px;padding:0 10px 0 16px;gap:9px;margin:0 -12px 18px;border-bottom:1px solid var(--theme-line);background:var(--theme-surface)}
+.header-brand .brand-symbol{width:30px;height:30px;border-radius:8px;overflow:hidden;box-shadow:0 2px 6px rgba(182,84,56,.18)}
+.app-shell .sidebar .module-navigation{gap:5px}
+.app-shell .sidebar .module-navigation button{min-height:44px;padding:9px 12px;border-radius:11px;font-size:13px;font-weight:500;color:var(--theme-secondary);transition:background .15s ease,color .15s ease}
+.app-shell .sidebar .module-navigation button.selected{background:var(--theme-selected);color:var(--theme-primary-text);font-weight:600}
+.app-shell .sidebar .module-navigation button.selected .ui-icon{color:var(--theme-primary)}
+.app-shell .sidebar .module-navigation button.selected:before{left:-12px;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--theme-primary)}
+.app-shell .sidebar .module-navigation button:hover:not(.selected),.settings-link:hover{background:var(--theme-raised);color:var(--theme-ink)}
+.settings-link{border-radius:11px;color:var(--theme-secondary);font-weight:500;transition:background .15s ease,color .15s ease}
+.settings-link.selected{background:var(--theme-selected);color:var(--theme-primary-text);font-weight:600}
+.app-shell>main{background:var(--theme-background)}
+.app-shell .topbar{background:rgba(255,255,255,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--theme-line)}
+.library-toggle{min-height:30px;padding:2px 0;font-size:12px;color:var(--theme-muted)}
+.library-toggle strong{color:var(--theme-ink);font-weight:600}
+.library-change{padding-left:10px;border-left:1px solid var(--theme-line);font-size:11px;font-weight:500;color:var(--theme-primary-text)}
+.library-menu{border-radius:14px;border:1px solid var(--theme-line);box-shadow:0 12px 32px rgba(80,48,30,.12)}
+.library-menu button{border-radius:9px;transition:background .14s ease}
+.media-search-toolbar{margin:0 0 20px;gap:10px}
+.media-toolbar-heading h1{font-size:17px;font-weight:700;color:var(--theme-ink);letter-spacing:-.01em}
+.media-toolbar-heading>span{padding:1px 7px;border-radius:999px;background:var(--theme-surface);border:1px solid var(--theme-line);font-size:10.5px;color:var(--theme-muted)}
+.gallery-search{border-radius:11px;height:34px;border:1px solid var(--theme-line);background:var(--theme-surface);box-shadow:0 1px 2px rgba(80,48,30,.03);transition:border-color .15s ease,box-shadow .15s ease}
+.gallery-search:focus-within{border-color:var(--theme-focus);box-shadow:0 0 0 3px rgba(216,111,82,.14)}
+.media-kind-filter{background:#f2eae2;border:0;border-radius:11px;padding:2.5px;gap:2px}
+.media-kind-filter button{min-height:28px;padding:4px 11px;border-radius:8px;font-size:12px;font-weight:500;color:var(--theme-secondary);transition:background .15s ease,color .15s ease,box-shadow .15s ease}
+.media-kind-filter button.selected{background:var(--theme-surface);color:var(--theme-ink);font-weight:600;box-shadow:0 1px 3px rgba(80,48,30,.1)}
+.media-grid{gap:8px}
+.media-cover{border-radius:12px;background:var(--theme-raised);border:1px solid rgba(44,34,29,.05);box-shadow:0 2px 8px rgba(80,48,30,.06);transition:transform .18s ease,box-shadow .18s ease}
+.media-card:hover .media-cover{box-shadow:0 6px 18px rgba(80,48,30,.12)}
+.media-duration{padding:2px 7px;bottom:7px;left:7px;border-radius:999px;background:rgba(36,24,18,.62);backdrop-filter:blur(6px);color:#fffdf9;font-size:10px;font-weight:600;line-height:1.4}
+.media-select,.media-favorite{top:7px;width:25px;height:25px;border-radius:50%;border:1px solid rgba(255,255,255,.78);background:rgba(255,253,249,.92);color:var(--theme-secondary);box-shadow:0 2px 6px rgba(44,34,29,.16)}
+.media-select{left:7px}.media-favorite{right:7px}
+.media-favorite.checked{color:var(--theme-primary);background:rgba(255,253,249,.96)}
+.media-favorite.checked svg{fill:rgba(216,111,82,.24);stroke:var(--theme-primary)}
+.media-select.checked{background:var(--theme-primary);border-color:var(--theme-primary);color:var(--theme-on-primary)}
+.media-card.is-selected .media-cover{outline:2.5px solid var(--theme-primary);outline-offset:-2px}
+.selection-toolbar{background:var(--theme-surface);border:1px solid var(--theme-line-strong);border-radius:12px;padding:9px 14px;box-shadow:0 4px 16px rgba(176,102,70,.08);scroll-margin-top:220px}
+.growth-months{border-bottom:0;gap:5px;padding:2px 0}
+.growth-months button{border:1px solid var(--theme-line);border-radius:999px;background:var(--theme-surface);padding:4px 11px;font-size:11.5px;font-weight:500;color:var(--theme-secondary);transition:background .15s ease,border-color .15s ease,color .15s ease}
+.growth-months button:hover:not(.selected){background:var(--theme-raised);border-color:var(--theme-line-strong);color:var(--theme-ink)}
+.growth-months button.selected{background:var(--theme-primary);border-color:var(--theme-primary);color:var(--theme-on-primary);font-weight:600;box-shadow:0 2px 6px rgba(216,111,82,.24)}
+.candidate-entry b{color:var(--theme-primary-text);background:var(--theme-selected);border-radius:999px;padding:1px 6px;font-weight:600}
+.primary-button{background:var(--theme-primary);border:1px solid var(--theme-primary);border-radius:10px;color:var(--theme-on-primary);font-weight:600;box-shadow:0 2px 8px rgba(216,111,82,.22);transition:background .15s ease,box-shadow .15s ease}
+.primary-button:hover:not(:disabled){background:var(--theme-primary-hover);border-color:var(--theme-primary-hover);box-shadow:0 4px 12px rgba(216,111,82,.28)}
+.secondary-button{background:var(--theme-surface);border:1px solid var(--theme-line-strong);border-radius:10px;color:var(--theme-ink);font-weight:500;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.secondary-button:hover:not(:disabled){background:var(--theme-selected);border-color:var(--theme-primary);color:var(--theme-primary-text)}
+.text-button{color:var(--theme-primary-text);font-weight:500}
+.directory-panel,.setup-panel{background:var(--theme-surface);border:1px solid var(--theme-line);border-radius:14px;padding:14px 16px;box-shadow:0 2px 10px rgba(80,48,30,.04)}
+.import-source-action{background:var(--theme-surface);border:1px solid var(--theme-line);border-radius:14px;padding:18px;box-shadow:0 2px 10px rgba(80,48,30,.04);transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease}
+.import-source-action:hover:not(:disabled){border-color:var(--theme-line-strong);box-shadow:0 6px 18px rgba(80,48,30,.08);transform:translateY(-1px)}
+.notice{background:var(--theme-surface);border:1px solid var(--theme-line-strong);border-radius:12px;color:var(--theme-ink);box-shadow:0 2px 10px rgba(80,48,30,.05)}
+.family-dialog{border-radius:16px;box-shadow:0 18px 48px rgba(80,48,30,.16)}
+@media(max-width:760px){.app-shell{grid-template-columns:64px minmax(0,1fr)}.header-brand{padding:0;justify-content:center;margin:0 -6px 16px}.app-shell .sidebar .module-navigation button.selected:before{left:-6px}}

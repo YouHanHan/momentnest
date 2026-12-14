@@ -146,10 +146,12 @@ void main() {
 
   test('本月全部展示5000条并逐批核对，汇总和补传覆盖整月', () async {
     final month = GeneratedMonth(2, 5000), other = GeneratedMonth(1, 1);
-    final model = MonthController((data) async => fixtures.result(data), {
-      '2024-02': month,
-      '2024-01': other,
-    });
+    var requests = 0;
+    final model = MonthController((data) async {
+      requests++;
+      expect((data['assets'] as List).length, lessThanOrEqualTo(20));
+      return fixtures.result(data);
+    }, {'2024-02': month, '2024-01': other});
     addTearDown(model.dispose);
     await model.loadMonth();
     model.online = true;
@@ -159,6 +161,7 @@ void main() {
     expect(model.observations.length, 5000);
     expect(model.monthProgress.pending, 5000);
     expect(model.monthProgress.unknown, 0);
+    expect(requests, 251);
     expect(other.pages, isEmpty);
     model.selectUnbackedMonth();
     expect(model.selected.length, 5000);
@@ -186,11 +189,11 @@ void main() {
     await model.loadMonth();
     model.online = true;
     await model.checkPhotos();
-    expect(model.monthProgress.pending, 2);
+    expect(model.monthProgress.pending, 21);
     expect(month.pages, [0, 1, 2, 0]);
     expect(model.checkPaused, isTrue);
     await model.resumeChecking();
-    expect(requests, 251);
+    expect(requests, 16);
     expect(model.monthProgress.pending, 250);
     expect(model.photos.length, 250);
   });

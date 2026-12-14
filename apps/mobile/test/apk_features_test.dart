@@ -517,6 +517,7 @@ void main() {
         ),
       ),
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('baby-filter-review')));
     await tester.tap(find.byKey(const ValueKey('baby-filter-review')));
     await tester.pumpAndSettle();
     await capture(tester, 'baby-review');

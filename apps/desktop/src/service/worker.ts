@@ -1,15 +1,31 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { Receiver } from './receiver.ts'
+import { verifyWindowsInstaller } from './installer-verification.ts'
 
 async function start():Promise<void> {
   await mkdir(workerData.dataDirectory,{recursive:true})
   const receiver=new Receiver(workerData.dataDirectory,workerData.modelDirectory)
   await receiver.start(workerData.port ?? 45831,workerData.host ?? '0.0.0.0')
+  let pending=0, updatePending=false
   parentPort!.on('message',(message:{id:number;method:string;args:unknown[]})=>{
+    pending++
     void (async()=>{
       const a=message.args
+      // 关停前排除尚未返回的导出等异步操作，暂停期间不再启动新任务。
+      if(message.method==='resumeAfterUpdate') {
+        if(updatePending) receiver.resumeAfterUpdate()
+        updatePending=false
+        return
+      }
+      if(updatePending && message.method!=='close') throw Error('正在准备安装更新。')
       switch(message.method) {
+        case 'prepareForUpdate':
+          updatePending=pending===1 && receiver.prepareForUpdate()
+          return updatePending
+        case 'verifyInstaller':
+          return verifyWindowsInstaller(join(workerData.dataDirectory,'..','updates'),String(a[0]),String(a[1]),Number(a[2]),String(a[3]))
         case 'snapshot': return receiver.snapshot()
         case 'setCurrentLibrary': return receiver.setCurrentLibrary(String(a[0]))
         case 'pair': return receiver.pairInfo()
@@ -46,7 +62,7 @@ async function start():Promise<void> {
         case 'close': return receiver.close()
         default: throw Error('不支持的服务操作。')
       }
-    })().then(value=>parentPort!.postMessage({id:message.id,value})).catch(error=>parentPort!.postMessage({id:message.id,error:error.message}))
+    })().then(value=>parentPort!.postMessage({id:message.id,value})).catch(error=>parentPort!.postMessage({id:message.id,error:error.message})).finally(()=>{pending--})
   })
   parentPort!.postMessage({ready:true})
 }

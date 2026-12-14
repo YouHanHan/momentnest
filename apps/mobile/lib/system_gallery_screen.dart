@@ -362,10 +362,25 @@ class _SystemGalleryScreenState extends State<SystemGalleryScreen> {
                 if (model.assets.isNotEmpty && widget.onPick == null)
                   TextButton(
                     key: const ValueKey('gallery-select'),
+                    style: TextButton.styleFrom(
+                      backgroundColor: gallerySelected,
+                      foregroundColor: galleryAccent,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      minimumSize: const Size(48, 36),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
                     onPressed: model.loading
                         ? null
                         : () => updateSelection(() => selecting = true),
-                    child: const Text('选择'),
+                    child: const Text(
+                      '选择',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 PopupMenuButton<String>(
                   tooltip: '相册操作',
@@ -414,6 +429,19 @@ class _SystemGalleryScreenState extends State<SystemGalleryScreen> {
             showFavorites: widget.favorites != null && widget.onPick == null,
             leading: TextButton(
               key: const ValueKey('gallery-month'),
+              style: TextButton.styleFrom(
+                backgroundColor: gallerySurface,
+                foregroundColor: galleryInk,
+                side: const BorderSide(color: galleryLine),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                minimumSize: const Size(48, 36),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
               onPressed: selecting || model.loading ? null : pickMonth,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -426,12 +454,17 @@ class _SystemGalleryScreenState extends State<SystemGalleryScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: galleryInk,
-                        fontSize: 16,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                  const Icon(Icons.chevron_right, size: 20, color: galleryInk),
+                  const SizedBox(width: 2),
+                  const Icon(
+                    Icons.expand_more,
+                    size: 18,
+                    color: galleryMuted,
+                  ),
                 ],
               ),
             ),
@@ -502,13 +535,19 @@ class _SystemGalleryScreenState extends State<SystemGalleryScreen> {
                         for (final group in dateGroups.entries) ...[
                           SliverToBoxAdapter(
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(6, 12, 6, 8),
+                              padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
                               child: Row(
                                 children: [
-                                  Text(
-                                    mediaDateHeading(group.key),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
+                                  Flexible(
+                                    child: Text(
+                                      mediaDateHeading(group.key),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: galleryInk,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
@@ -869,7 +908,7 @@ class _SystemPhotoTileState extends State<SystemPhotoTile> {
     button: true,
     child: Material(
       color: gallerySelected,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: widget.onTap,
@@ -893,33 +932,47 @@ class _SystemPhotoTileState extends State<SystemPhotoTile> {
               const Positioned(
                 bottom: 6,
                 left: 6,
-                child: Icon(Icons.favorite, color: Colors.white, size: 18),
+                child: Icon(
+                  Icons.favorite,
+                  color: Colors.white,
+                  size: 17,
+                  shadows: [Shadow(color: Colors.black38, blurRadius: 4)],
+                ),
               ),
+            // 紧凑磨砂状态胶囊贴靠角落，不再用全宽白条遮挡照片画面。
             if (widget.backupLabel != null)
               Positioned(
-                top: 4,
-                left: 4,
-                right: widget.selecting ? 32 : 4,
-                child: GestureDetector(
-                  onTap: widget.onBackupInfo,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: widget.backupLabel == '需补传'
-                          ? galleryPeach
-                          : galleryPhotoBadge,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 3,
+                top: 5,
+                left: 5,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: widget.selecting ? 72 : 96,
+                  ),
+                  child: GestureDetector(
+                    onTap: widget.onBackupInfo,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: widget.backupLabel == '已传入'
+                            ? galleryBadgeBacked
+                            : widget.backupLabel == '需补传'
+                            ? galleryBadgeWarn
+                            : galleryPhotoBadge,
+                        borderRadius: BorderRadius.circular(999),
                       ),
-                      child: Text(
-                        widget.backupLabel!,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: galleryInk,
-                          fontSize: 10,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          widget.backupLabel!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
@@ -928,34 +981,38 @@ class _SystemPhotoTileState extends State<SystemPhotoTile> {
               ),
             if (widget.selecting)
               Positioned(
-                top: 8,
-                right: 8,
+                top: 6,
+                right: 6,
                 child: Icon(
                   widget.selected
                       ? Icons.check_circle
                       : Icons.radio_button_unchecked,
-                  color: widget.selected ? galleryAccent : Colors.white,
-                  size: 23,
+                  color: widget.selected ? galleryPrimary : Colors.white,
+                  size: 22,
                   shadows: const [Shadow(color: Colors.black38, blurRadius: 4)],
                 ),
               ),
             if (widget.asset.type == AssetType.video)
               Positioned(
-                bottom: 6,
-                right: 6,
+                bottom: 5,
+                right: 5,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: galleryPhotoBadge,
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: BorderRadius.circular(999),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
+                      horizontal: 6,
                       vertical: 2,
                     ),
                     child: Text(
                       '${widget.asset.duration ~/ 60}:${(widget.asset.duration % 60).toString().padLeft(2, '0')}',
-                      style: const TextStyle(color: galleryInk, fontSize: 11),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),

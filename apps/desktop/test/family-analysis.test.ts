@@ -30,6 +30,7 @@ test('两阶段宝宝参考分别找到相似人脸，不依赖人物分组，�
   await mkdir(data); await mkdir(library)
   const embeddings: Record<string, number[]> = {
     'reference-early.jpg': [1, 0, 0], 'reference-later.jpg': [0, 1, 0],
+    'reference-early-second.jpg': [1, 0, 0], 'reference-later-second.jpg': [0, 1, 0],
     'match-early.jpg': [0.98, 0, Math.sqrt(1 - 0.98 ** 2)], 'match-later.jpg': [0, 0.98, Math.sqrt(1 - 0.98 ** 2)],
     'excluded.jpg': [0, 0.99, Math.sqrt(1 - 0.99 ** 2)], 'unrelated.jpg': [0, 0, 1],
     'candidate-early.jpg': [0.5, 0, Math.sqrt(0.75)], 'candidate-later.jpg': [0, 0.5, Math.sqrt(0.75)],
@@ -44,16 +45,17 @@ test('两阶段宝宝参考分别找到相似人脸，不依赖人物分组，�
     catalog.scanMedia(libraryId); await waitJobs(store); catalog.analyzeFaces(libraryId); await waitJobs(store)
     const assets = catalog.queryMedia({ libraryId }).items
     const early = assets.find(asset => asset.filename === 'reference-early.jpg')!, later = assets.find(asset => asset.filename === 'reference-later.jpg')!, excluded = assets.find(asset => asset.filename === 'excluded.jpg')!
+    const earlySecond = assets.find(asset => asset.filename === 'reference-early-second.jpg')!, laterSecond = assets.find(asset => asset.filename === 'reference-later-second.jpg')!
     assert.notEqual(early.faces[0].personId, later.faces[0].personId, '不同成长阶段可属于不同人物分组，仍可同时选作一个宝宝的参考')
     const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2026-01-01', autoMatch: true, referenceFaces: [], updatedAt: new Date().toISOString() }
     catalog.saveBaby(baby); catalog.setBabyMembership(baby.id, [excluded.id], false)
-    catalog.setBabyReference(baby.id, early.id, early.faces[0].id); catalog.matchBaby(baby.id, libraryId)
-    assert.deepEqual(catalog.queryMedia({ libraryId, babyId: baby.id }).items.map(asset => asset.filename).sort(), ['match-early.jpg', 'reference-early.jpg'])
+    catalog.setBabyReference(baby.id, early.id, early.faces[0].id); catalog.setBabyReference(baby.id, earlySecond.id, earlySecond.faces[0].id); catalog.matchBaby(baby.id, libraryId)
+    assert.deepEqual(catalog.queryMedia({ libraryId, babyId: baby.id }).items.map(asset => asset.filename).sort(), ['match-early.jpg', 'reference-early-second.jpg', 'reference-early.jpg'])
     assert.deepEqual(catalog.queryMedia({ libraryId, babyId: baby.id, candidates: true }).items.map(asset => asset.filename), ['candidate-early.jpg'])
-    catalog.setBabyReference(baby.id, later.id, later.faces[0].id); catalog.matchBaby(baby.id, libraryId)
+    catalog.setBabyReference(baby.id, later.id, later.faces[0].id); catalog.setBabyReference(baby.id, laterSecond.id, laterSecond.faces[0].id); catalog.matchBaby(baby.id, libraryId)
     const profile = (await catalog.familyState(libraryId)).babies[0]
-    assert.equal(profile.referenceFaces.length, 2)
-    assert.deepEqual(catalog.queryMedia({ libraryId, babyId: baby.id }).items.map(asset => asset.filename).sort(), ['match-early.jpg', 'match-later.jpg', 'reference-early.jpg', 'reference-later.jpg'])
+    assert.equal(profile.referenceFaces.length, 4)
+    assert.deepEqual(catalog.queryMedia({ libraryId, babyId: baby.id }).items.map(asset => asset.filename).sort(), ['match-early.jpg', 'match-later.jpg', 'reference-early-second.jpg', 'reference-early.jpg', 'reference-later-second.jpg', 'reference-later.jpg'])
     assert.deepEqual(catalog.queryMedia({ libraryId, babyId: baby.id, candidates: true }).items.map(asset => asset.filename).sort(), ['candidate-early.jpg', 'candidate-later.jpg'])
     for (const filename of ['match-early.jpg', 'match-later.jpg']) {
       const asset = assets.find(asset => asset.filename === filename)!
@@ -96,7 +98,7 @@ test('全部参考失效、照片与人脸不对应或人脸不清晰时明确�
 
 test('有效宝宝参考自动增量整理，人工排除优先，失败不随轮询重跑且关闭开关停止新增识别', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'momentnest-auto-faces-')), data = join(directory, 'state'), library = join(directory, 'photos'), libraryId = randomUUID()
-  await mkdir(data); await mkdir(library); await sample(join(library, 'reference.jpg'), '#aa3344')
+  await mkdir(data); await mkdir(library); await sample(join(library, 'reference.jpg'), '#aa3344'); await sample(join(library, 'reference-second.jpg'), '#cc4477')
   const store = new Store(join(data, 'family.sqlite'))
   const calls = new Map<string, number>()
   let retryAllowed = false
@@ -115,20 +117,21 @@ test('有效宝宝参考自动增量整理，人工排除优先，失败不随�
     catalog.scanMedia(libraryId); await waitJobs(store)
     await catalog.familyState(libraryId)
     catalog.analyzeFaces(libraryId); await waitJobs(store)
-    const reference = catalog.queryMedia({ libraryId }).items[0]
+    const reference = catalog.queryMedia({ libraryId, search: 'reference.jpg' }).items[0], secondReference = catalog.queryMedia({ libraryId, search: 'reference-second.jpg' }).items[0]
     const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2026-01-01', autoMatch: true, referenceFaces: [], updatedAt: new Date().toISOString() }
     catalog.saveBaby(baby)
     await Promise.all([sample(join(library, 'matched.jpg'), '#3388aa'), sample(join(library, 'excluded.jpg'), '#88aa33'), sample(join(library, 'failed.jpg'), '#bb9922')])
     catalog.scanMedia(libraryId); await waitJobs(store)
     await catalog.familyState(libraryId)
-    assert.equal(calls.size, 1, '无参考时不会因为打开相册运行整库识别')
+    assert.equal(calls.size, 2, '无参考时不会因为打开相册运行整库识别')
     const excluded = catalog.queryMedia({ libraryId, search: 'excluded' }).items[0]
     catalog.setBabyMembership(baby.id, [excluded.id], false)
     catalog.setBabyReference(baby.id, reference.id, reference.faces[0].id)
+    catalog.setBabyReference(baby.id, secondReference.id, secondReference.faces[0].id)
     await waitJobs(store)
     const state = await catalog.familyState(libraryId)
-    assert.deepEqual(state.analysis, { pending: 0, done: 3, error: 1, faceCount: 3, noFaces: 0, supplementPending: 0 })
-    assert.deepEqual(catalog.queryMedia({ libraryId, babyId: baby.id }).items.map(asset => asset.filename).sort(), ['matched.jpg', 'reference.jpg'])
+    assert.deepEqual(state.analysis, { pending: 0, done: 4, error: 1, faceCount: 4, noFaces: 0, supplementPending: 0 })
+    assert.deepEqual(catalog.queryMedia({ libraryId, babyId: baby.id }).items.map(asset => asset.filename).sort(), ['matched.jpg', 'reference-second.jpg', 'reference.jpg'])
     assert.equal(calls.get('reference.jpg'), 1, '已检测的参考原图直接复用缓存')
     assert.equal(calls.get('failed.jpg'), 1)
     const jobCount = store.list<FamilyJob>('familyJob').length
@@ -175,6 +178,8 @@ test('重启后宝宝自动整理仅补新内容，人物头像只选当前库�
     await assert.rejects(catalog.mediaPath(otherReference.assetId, true, firstId), /不在所选照片库/)
     const baby: BabyProfile = { id: randomUUID(), name: '宝宝', birthday: '2026-01-01', autoMatch: true, referenceFaces: [], updatedAt: new Date().toISOString() }
     catalog.saveBaby(baby); catalog.setBabyReference(baby.id, reference.assetId, reference.face.id)
+    const secondReference = catalog.queryMedia({ libraryId: firstId, search: 'lower.jpg' }).items[0]
+    catalog.setBabyReference(baby.id, secondReference.id, secondReference.faces[0].id)
     assert.equal(catalog.queryMedia({ libraryId: firstId, babyId: baby.id }).total, 2, '设置参考立即匹配已有缓存，不必再次点击整理')
     await sample(join(first, 'later.jpg'), '#aa7799'); catalog.scanMedia(firstId); await waitJobs(store)
     await catalog.close(); catalog = new MediaCatalog(store, data, 'receiver', undefined, engine)

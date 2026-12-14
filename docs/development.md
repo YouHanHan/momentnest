@@ -105,13 +105,15 @@ Windows 原生 Electron 验收需在正常本机执行环境运行，使用独�
 
 ## 应用 Logo 与 Android 正式签名
 
-当前 Logo 位于 `assets/branding/momentnest-logo-baby-pink.png`，采用相叠照片、明亮樱花粉与蜜桃色爱心，早期绿色原稿 `assets/branding/momentnest-logo.png` 保留。`npm run icons:build` 从当前 Logo 使用已有 sharp 依赖生成 Windows 多尺寸 ICO、PNG 与 Android 各密度启动图标；Android 自适应图标由独立前景和奶油白背景组成。原有 Flutter 默认图标文件保留，清单指向新的 `momentnest_launcher`。Windows 打包和窗口使用同一 ICO。
+当前 Logo 矢量源稿位于 `assets/branding/momentnest-logo-sunlit-album.svg` 与 Android 自适应前景 `assets/branding/momentnest-logo-sunlit-album-foreground.svg`，采用暖霞蜜桃渐变底、层叠象牙相纸、黄金时刻晨光与相偎暖丘造型；早期版本原稿保留。`npm run icons:build` 使用已有 sharp 依赖从矢量源稿生成 Windows 多尺寸 ICO、PNG 与 Android 各密度启动图标；Android 自适应图标由独立前景和暖霞渐变背景 `drawable/momentnest_launcher_background.xml` 组成。原有 Flutter 默认图标文件保留，清单指向新的 `momentnest_launcher`。Windows 打包和窗口使用同一 ICO。
 
 首次在本机执行 `npm run mobile:signing:init`，生成 RSA 3072 位、有效期 10000 天的正式签名证书。私钥、密码及 `release.properties` 位于 `.local/momentnest-signing/`，已由 `.gitignore` 的 `.local/` 规则排除。生成脚本拒绝覆盖已有文件；后续版本沿用同一证书。`momentnest-release.cer` 和 `.pem` 为不含私钥的公开证书，指纹及有效期见 `certificate-info.json`。
 
 `npm run mobile:apk:release` 构建正式签名的分 ABI APK；`npm run mobile:apk` 仍使用原调试签名。正式构建缺少签名配置时失败，不自动回退调试证书。当前 APK 按独立应用安装，不承接其他应用记录。正式证书与调试证书不同，后续升级固定使用相同渠道与证书。签名目录需要单独妥善备份，丢失密钥后无法用相同身份发布后续升级。参见 [Android 签名规则](https://developer.android.com/studio/publish/app-signing)。
 
 ## 打包版本与交付命名
+
+Windows 打包直接在独立交付目录组装产物，避免从系统临时目录重命名时的权限错误。保留旧包及失败产物。
 
 桌面与手机分别维护版本，每次交付打包将末位补丁号加 1。桌面同步根目录、桌面 `package.json` 和 `package-lock.json` 的版本；手机同步 `pubspec.yaml` 的版本名、构建号以及已有本机 `local.properties` 的 Gradle 版本字段。同轮多种 APK 用同一版本，可使用 `npm run mobile:apk:all`；分开执行调试和正式打包命令则各自递增。版本已分配后失败不回退，下一次打包继续递增。普通编译、类型检查及测试不递增版本。
 

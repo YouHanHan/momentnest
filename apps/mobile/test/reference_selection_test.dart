@@ -16,6 +16,7 @@ import 'package:momentnest_mobile/transfer_controller.dart';
 
 Json referenceFace(String id) => {
   'id': id,
+  'score': 0.95,
   'x': 0.1,
   'y': 0.1,
   'width': 0.3,
@@ -78,6 +79,7 @@ class ReferenceFamily extends FamilyController {
   ReferenceFamily(super.transfer, this.file);
   final File file;
   int analyses = 0, registrations = 0, scans = 0;
+  bool supplementalSearch = false;
   bool readable = true;
   Completer<void>? detectionGate;
   Completer<void>? persistenceGate;
@@ -117,7 +119,8 @@ class ReferenceFamily extends FamilyController {
   @override
   Future<File?> fileFor(FamilyAsset asset) async => readable ? file : null;
   @override
-  Future<void> analyze(FamilyAsset asset) async {
+  Future<void> analyze(FamilyAsset asset, {bool supplement = false}) async {
+    supplementalSearch = supplement;
     analyses++;
     await detectionGate?.future;
     asset.data['faces'] = List<Json>.of(analysisFaces);
@@ -336,7 +339,9 @@ void main() {
     model.analysisFaces = [];
     await preview(tester, FamilyAsset({'id': 'photo'}));
     await tester.pumpAndSettle();
-    expect(find.text('未检测到可用人脸，请换一张清晰正面照片，或重新检测。'), findsOneWidget);
+    expect(find.textContaining('已尝试旋转和局部放大，仍未检测到可用人脸'), findsOneWidget);
+    expect(find.text('暂无可选人脸'), findsOneWidget);
+    expect(model.supplementalSearch, isTrue);
     expect(find.text('换张照片'), findsOneWidget);
     expect(baby.references, isEmpty);
     model.analysisFaces = [referenceFace('retry')];
@@ -347,6 +352,50 @@ void main() {
     expect(find.text('重新检测人脸'), findsNothing);
     expect(baby.references, isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('合照保留已知人脸，主动补检后仍需明确选择并保存', (tester) async {
+    final first = referenceFace('first');
+    model.analysisFaces = [
+      first,
+      {...referenceFace('second'), 'x': 0.6, 'reviewRequired': true},
+    ];
+    baby.data['referenceFaces'] = [
+      {'assetId': 'photo', 'faceId': 'first'},
+    ];
+    await preview(
+      tester,
+      FamilyAsset({
+        'id': 'photo',
+        'faces': [first],
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(model.analyses, 0);
+    await tester.tap(find.text('查找更多人脸'));
+    await tester.pumpAndSettle();
+    expect(model.analyses, 1);
+    expect(find.text('多找到 1 张脸，请点选宝宝。'), findsOneWidget);
+    expect(model.supplementalSearch, isTrue);
+    expect(find.text('请选择宝宝对应的脸'), findsOneWidget);
+    expect(baby.references.single['faceId'], 'first');
+    expect(model.assets['photo']!.faces.first['id'], 'first');
+    await tester.tap(find.text('人脸 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选人脸 2'), findsOneWidget);
+    expect(baby.references.single['faceId'], 'first');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('检测到框但特征无效时明确说明原因，不能保存为参考', (tester) async {
+    model.analysisFaces = [
+      {...referenceFace('failure'), 'embedding': List.filled(128, 0)},
+    ];
+    await preview(tester, FamilyAsset({'id': 'photo'}));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('找到了人脸，但特征不足以设为参考'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(baby.references, isEmpty);
   });
 
   for (final entry in <Object>[

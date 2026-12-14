@@ -128,11 +128,13 @@ class ResumeFamily extends FamilyController {
       );
   final gates = <String, AnalysisGate>{};
   final analyzed = <String>[];
+  final supplemented = <String>[];
   final failures = <String>{};
   int active = 0, maximumActive = 0;
   @override
-  Future<void> analyze(FamilyAsset asset) async {
+  Future<void> analyze(FamilyAsset asset, {bool supplement = false}) async {
     final id = asset.localId!;
+    if (supplement) supplemented.add(id);
     active++;
     if (active > maximumActive) maximumActive = active;
     analyzed.add(id);
@@ -534,6 +536,7 @@ void main() {
     await task;
     expect(family.scanProcessed, 5);
     expect(family.analyzed, ['0', '1', '2', '3', '4']);
+    expect(family.supplemented, isEmpty);
     expect(family.scanPaused, isFalse);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -553,6 +556,11 @@ void main() {
       'faces': [
         {
           'id': 'face',
+          'score': 0.95,
+          'x': 0.1,
+          'y': 0.1,
+          'width': 0.3,
+          'height': 0.3,
           'embedding': List<double>.generate(128, (i) => i == 0 ? 1 : 0),
         },
       ],

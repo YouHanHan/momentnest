@@ -13,12 +13,14 @@ class MomentNestApplication : Application() {
     var backgroundChannel: MethodChannel? = null
         private set
     val media by lazy { MediaPlatformChannels(this) }
+    private val updates by lazy { AppUpdateChannels(this) }
 
     fun obtainEngine(): FlutterEngine {
         engine?.let { return it }
         val created = FlutterEngine(this)
         engine = created
         media.configure(created)
+        updates.configure(created)
         backgroundChannel = MethodChannel(created.dartExecutor.binaryMessenger, "dev.momentnest/background").apply {
             setMethodCallHandler { call, result -> BackgroundWorkService.handle(this@MomentNestApplication, call, result) }
         }

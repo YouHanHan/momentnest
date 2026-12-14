@@ -322,10 +322,10 @@ onUnmounted(() => {
 .preview-header-actions{display:flex;align-items:center;gap:6px;flex:none;max-width:50%;min-width:0}
 .preview-header-actions:empty{display:none}.preview-header-actions :deep(button){min-height:30px;padding:5px 9px;font-size:11px;white-space:nowrap}
 .preview-tool-button{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-height:32px;flex:none;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--theme-secondary);cursor:pointer;font:inherit}
-.preview-tool-button:hover:not(:disabled),.preview-tool-button.active{background:var(--theme-selected);border-color:var(--theme-line);color:var(--theme-on-primary)}.preview-tool-button:focus-visible,.preview-navigation:focus-visible,.preview-retry:focus-visible{outline:2px solid var(--theme-focus);outline-offset:2px}
+.preview-tool-button:hover:not(:disabled),.preview-tool-button.active{background:var(--theme-selected);border-color:var(--theme-line-strong);color:var(--theme-primary-text)}.preview-tool-button:focus-visible,.preview-navigation:focus-visible,.preview-retry:focus-visible{outline:2px solid var(--theme-focus);outline-offset:2px}
 .preview-tool-button:disabled{opacity:.35;cursor:default}
 .preview-information-toggle,.preview-close{width:auto;gap:5px;padding:0 8px;font-size:11px;white-space:nowrap}
-.preview-progress{flex:none;max-height:100px;overflow-y:auto;padding:6px 14px;border-bottom:1px solid var(--theme-line);color:var(--theme-secondary);font-size:11px;overflow-wrap:anywhere}
+.preview-progress{flex:none;max-height:72px;overflow-y:auto;padding:4px 12px;border-bottom:1px solid var(--theme-line);color:var(--theme-secondary);font-size:11px;overflow-wrap:anywhere}
 .preview-progress:empty{display:none}.preview-progress :deep(.reference-picker-progress){margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px}.preview-progress :deep(button){min-height:28px;padding:4px 8px;font-size:11px}.preview-progress :deep(p){margin:5px 0 0;font-size:11px}
 .preview-content{position:relative;display:flex;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--theme-preview)}
 .preview-picture-column{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}

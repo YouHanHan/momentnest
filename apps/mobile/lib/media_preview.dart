@@ -228,6 +228,9 @@ class _MediaPreviewState extends State<MediaPreview> {
   Future<void> startReference({bool reanalyze = false}) async {
     if (baby == null || busy || loading) return;
     await work(() async {
+      final previous = asset.faces
+          .where(widget.controller.canReferenceFace)
+          .length;
       if (reanalyze ||
           asset.faces.isEmpty ||
           asset.faces.any(
@@ -238,9 +241,9 @@ class _MediaPreviewState extends State<MediaPreview> {
         await showBusyMessage(
           asset.kind == 'video'
               ? '正在读取视频并检测 4 个采样帧…'
-              : '正在读取照片并检测人脸，首次处理可能需要等待…',
+              : '正在读取照片并检测人脸，尝试不同方向和局部放大…',
         );
-        await widget.controller.analyze(asset);
+        await widget.controller.analyze(asset, supplement: true);
         await showBusyMessage('正在保存检测结果，相册记录较多时需要等待…');
         await widget.controller.persist();
       }
@@ -248,9 +251,21 @@ class _MediaPreviewState extends State<MediaPreview> {
       setState(() {
         selectingFaces = true;
         faceIndex = null;
+        transform.value = Matrix4.identity();
       });
-      if (!asset.faces.any(widget.controller.canReferenceFace)) {
-        feedback = '未检测到可用人脸，请换一张清晰正面照片，或重新检测。';
+      final count = asset.faces
+          .where(widget.controller.canReferenceFace)
+          .length;
+      if (count == 0) {
+        feedback = asset.faces.isNotEmpty
+            ? '找到了人脸，但特征不足以设为参考。请换一张更清晰的照片。'
+            : asset.kind == 'video'
+            ? '4 个采样帧中未检测到可用人脸，请尝试选择清晰的照片。'
+            : '已尝试旋转和局部放大，仍未检测到可用人脸。可换一张清晰正面照。';
+      } else if (reanalyze && previous > 0) {
+        feedback = count > previous
+            ? '多找到 ${count - previous} 张脸，请点选宝宝。'
+            : '没有找到更多人脸，可换一张清晰正面照。';
       }
     }, message: '正在准备人脸选择…');
   }
@@ -430,54 +445,102 @@ class _MediaPreviewState extends State<MediaPreview> {
 
   /// 照片和暂停的视频帧使用相同的人脸框，多人画面可明确选择身份。
   Widget faceLayer({bool video = false}) => LayoutBuilder(
-    builder: (_, constraints) => Stack(
-      children: [
-        for (var face = 0; face < asset.faces.length; face++)
-          if (widget.controller.canReferenceFace(asset.faces[face]) &&
-              (!video ||
-                  (faceIndex != null &&
-                      faceIndex! < asset.faces.length &&
-                      asset.faces[face]['frameTime'] ==
-                          asset.faces[faceIndex!]['frameTime'])))
-            Positioned(
-              left:
-                  (asset.faces[face]['x'] as num).toDouble() *
-                  constraints.maxWidth,
-              top:
-                  (asset.faces[face]['y'] as num).toDouble() *
-                  constraints.maxHeight,
-              width:
-                  (asset.faces[face]['width'] as num).toDouble() *
-                  constraints.maxWidth,
-              height:
-                  (asset.faces[face]['height'] as num).toDouble() *
-                  constraints.maxHeight,
-              child: GestureDetector(
-                onTap: busy ? null : () => chooseFace(face),
-                child: Container(
-                  key: ValueKey('preview-face-$face'),
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: faceIndex == face
-                          ? gallerySoftPink
-                          : Colors.white,
-                      width: 2,
-                    ),
-                  ),
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: ColoredBox(
-                      color: Colors.black54,
-                      child: Text(
-                        '${face + 1}',
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ),
+    builder: (_, constraints) {
+      final faces = asset.faces;
+      final boxes = <int, Rect>{};
+      final selected = faceIndex;
+      for (var i = 0; i < faces.length; i++) {
+        final face = faces[i];
+        if (!widget.controller.canReferenceFace(face)) continue;
+        if (video &&
+            (selected == null ||
+                selected >= faces.length ||
+                face['frameTime'] != faces[selected]['frameTime'])) {
+          continue;
+        }
+        boxes[i] = Rect.fromLTWH(
+          constraints.maxWidth * (face['x'] as num),
+          constraints.maxHeight * (face['y'] as num),
+          constraints.maxWidth * (face['width'] as num),
+          constraints.maxHeight * (face['height'] as num),
+        );
+      }
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTapUp: busy ? null : (tap) => selectAt(tap.localPosition, boxes),
+        child: Stack(
+          children: [
+            for (final entry in boxes.entries)
+              Positioned.fromRect(
+                rect: entry.value,
+                child: faceBox(entry.key, selected == entry.key),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
+  /// 小脸扩大触控范围，合照优先命中真实框，重叠时选择离点击位置最近的中心。
+  void selectAt(Offset point, Map<int, Rect> boxes) {
+    int? nearest;
+    var distance = double.infinity;
+    var inside = false;
+    for (final entry in boxes.entries) {
+      final box = entry.value;
+      final delta = point - box.center;
+      if (delta.dx.abs() > math.max(24, box.width / 2) ||
+          delta.dy.abs() > math.max(24, box.height / 2)) {
+        continue;
+      }
+      final hit = box.contains(point);
+      if (inside && !hit) continue;
+      if (inside == hit && delta.distanceSquared >= distance) continue;
+      nearest = entry.key;
+      distance = delta.distanceSquared;
+      inside = hit;
+    }
+    if (nearest != null) unawaited(chooseFace(nearest));
+  }
+
+  Widget faceBox(int face, bool selected) => Semantics(
+    button: true,
+    selected: selected,
+    label: '选择人脸 ${face + 1}',
+    onTap: busy ? null : () => chooseFace(face),
+    child: Container(
+      key: ValueKey('preview-face-$face'),
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: selected ? galleryAccent : Colors.white,
+          width: selected ? 3 : 2,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black54,
+            blurStyle: BlurStyle.outer,
+            blurRadius: 3,
+          ),
+        ],
+      ),
+      alignment: Alignment.topLeft,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: ColoredBox(
+          color: selected ? galleryAccent : Colors.black54,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            child: Text(
+              selected ? '✓ ${face + 1}' : '${face + 1}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
               ),
             ),
-      ],
+          ),
+        ),
+      ),
     ),
   );
 
@@ -577,13 +640,13 @@ class _MediaPreviewState extends State<MediaPreview> {
                       ),
                   ],
                   Text(
-                    '${current.kind == 'video' ? '视频' : '照片'} · ${byteLabel(current.data['size'] as int? ?? 0)} · ${current.date ?? '日期未知'}',
+                    '${current.kind == 'video' ? '视频' : '照片'} · ${byteLabel(current.data['size'] as int? ?? 0)} · ${current.calendarDate ?? '日期未知'}',
                   ),
                   Text(
-                    '日期来源：${{'manual': '人工确认', 'capture': '拍摄元数据', 'creation': '创建时间，待确认', 'unknown': '未知'}[current.data['dateSource']] ?? '未知'}',
+                    '日期来源：${{'manual': '人工确认', 'capture': '拍摄元数据', 'creation': '保存时间', 'unknown': '未知'}[current.data['dateSource']] ?? '未知'}',
                   ),
                   if (current.data['dateSource'] == 'creation')
-                    const Text('此日期来自媒体创建时间，尚未确认拍摄日。月龄和水印请先确认日期。'),
+                    const Text('已按保存时间归档。计算月龄或制作成长水印前，请先确认拍摄日期。'),
                   if (profile != null &&
                       current.data['dateConfirmed'] == true &&
                       current.data['dateSource'] != 'creation' &&
@@ -596,7 +659,9 @@ class _MediaPreviewState extends State<MediaPreview> {
                             final date = await showDatePicker(
                               context: context,
                               initialDate:
-                                  DateTime.tryParse(current.date ?? '') ??
+                                  DateTime.tryParse(
+                                    current.calendarDate ?? '',
+                                  ) ??
                                   DateTime.now(),
                               firstDate: DateTime(1900),
                               lastDate: DateTime(2100),
@@ -626,7 +691,10 @@ class _MediaPreviewState extends State<MediaPreview> {
                         ? null
                         : () => work(() async {
                             faceIndex = null;
-                            await widget.controller.analyze(current);
+                            await widget.controller.analyze(
+                              current,
+                              supplement: true,
+                            );
                             await widget.controller.persist();
                           }),
                     icon: const Icon(Icons.face_outlined),
@@ -762,6 +830,8 @@ class _MediaPreviewState extends State<MediaPreview> {
   @override
   Widget build(BuildContext context) {
     final profile = baby;
+    final faces = selectingFaces ? asset.faces : const <Json>[];
+    final canSelectFace = faces.any(widget.controller.canReferenceFace);
     final status = profile == null
         ? ''
         : babyStatusLabel(
@@ -769,6 +839,7 @@ class _MediaPreviewState extends State<MediaPreview> {
           );
     return PreviewLayout(
       canHideControls: !busy && !selectingFaces && !referencePending,
+      reserveControls: selectingFaces,
       topBar: AppBar(
         toolbarHeight: (MediaQuery.textScalerOf(context).scale(28) * 1.5 + 8)
             .clamp(kToolbarHeight, double.infinity),
@@ -920,10 +991,7 @@ class _MediaPreviewState extends State<MediaPreview> {
                     padding: const EdgeInsets.all(8),
                     child: Text(
                       '$busyMessage\n已等待 $busySeconds 秒',
-                      style: const TextStyle(
-                        color: galleryMuted,
-                        fontSize: 12,
-                      ),
+                      style: const TextStyle(color: galleryMuted, fontSize: 12),
                     ),
                   ),
                 if (selectingFaces)
@@ -934,16 +1002,27 @@ class _MediaPreviewState extends State<MediaPreview> {
                       children: [
                         Row(
                           children: [
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                '请选择宝宝对应的脸',
-                                style: TextStyle(
+                                !canSelectFace
+                                    ? '暂无可选人脸'
+                                    : faceIndex == null
+                                    ? '请选择宝宝对应的脸'
+                                    : '已选人脸 ${faceIndex! + 1}',
+                                style: const TextStyle(
                                   color: galleryMuted,
                                   fontSize: 12,
                                 ),
                               ),
                             ),
                             if (player != null) playbackButton(),
+                            if (asset.kind == 'photo' && canSelectFace)
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => startReference(reanalyze: true),
+                                child: const Text('查找更多人脸'),
+                              ),
                             TextButton(
                               onPressed: busy
                                   ? null
@@ -959,9 +1038,7 @@ class _MediaPreviewState extends State<MediaPreview> {
                             ),
                           ],
                         ),
-                        if (!asset.faces.any(
-                          widget.controller.canReferenceFace,
-                        ))
+                        if (!canSelectFace)
                           TextButton.icon(
                             onPressed: busy
                                 ? null
@@ -975,25 +1052,20 @@ class _MediaPreviewState extends State<MediaPreview> {
                             child: ListView(
                               scrollDirection: Axis.horizontal,
                               children: [
-                                for (
-                                  var face = 0;
-                                  face < asset.faces.length;
-                                  face++
-                                )
+                                for (var face = 0; face < faces.length; face++)
                                   Padding(
                                     padding: const EdgeInsets.only(right: 6),
                                     child: ChoiceChip(
-                                      avatar: faceAvatar(asset.faces[face]),
+                                      avatar: faceAvatar(faces[face]),
                                       label: Text(
-                                        '人脸 ${face + 1}${asset.faces[face]['frameTime'] != null ? ' · ${asset.faces[face]['frameTime']} 秒' : ''}',
+                                        '人脸 ${face + 1}${faces[face]['frameTime'] != null ? ' · ${faces[face]['frameTime']} 秒' : ''}',
                                       ),
                                       selected: faceIndex == face,
+                                      showCheckmark: true,
                                       onSelected:
                                           busy ||
                                               !widget.controller
-                                                  .canReferenceFace(
-                                                    asset.faces[face],
-                                                  )
+                                                  .canReferenceFace(faces[face])
                                           ? null
                                           : (_) => chooseFace(face),
                                     ),
@@ -1006,9 +1078,9 @@ class _MediaPreviewState extends State<MediaPreview> {
                               busy ||
                                   widget.controller.matching ||
                                   faceIndex == null ||
-                                  faceIndex! >= asset.faces.length ||
+                                  faceIndex! >= faces.length ||
                                   !widget.controller.canReferenceFace(
-                                    asset.faces[faceIndex!],
+                                    faces[faceIndex!],
                                   )
                               ? null
                               : saveReference,

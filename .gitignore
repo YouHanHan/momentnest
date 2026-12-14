@@ -65,3 +65,6 @@ models/*.onnx
 
 # 固定源码构建的媒体工具二进制由构建入口准备，不提交 Git。
 /third_party/media-tools/bin/
+
+# 本机发布操作回执可能包含已登录账号信息，不作为项目素材提交。
+/assets/promotion/xiaohongshu-2026-10-24/draft-saved.jpg

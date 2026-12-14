@@ -51,4 +51,3 @@ GitHub 页面自动附带的 Source code (zip/tar.gz) 是开发源码，不是�
 请写明：Windows / Android、软件版本、操作步骤、预期结果、实际结果和错误提示。截图前隐藏宝宝姓名与生日、个人照片、文件路径、网络地址和配对二维码；不要上传数据库、令牌、完整日志或签名文件。
 
 更多说明：[使用说明](https://github.com/YouHanHan/momentnest/blob/main/docs/user-guide.md) · [隐私与数据](https://github.com/YouHanHan/momentnest/blob/main/docs/privacy.md) · [第三方组件](https://github.com/YouHanHan/momentnest/blob/main/THIRD_PARTY_NOTICES.md)
-

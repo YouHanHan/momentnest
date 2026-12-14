@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="icon-squircle">
+      <rect x="0" y="0" width="1024" height="1024" rx="232" ry="232"/>
+    </clipPath>
+    <linearGradient id="g-bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#F7B08A"/>
+      <stop offset="52%" stop-color="#EA8D6E"/>
+      <stop offset="100%" stop-color="#D67058"/>
+    </linearGradient>
+    <linearGradient id="g-paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFDF9"/>
+      <stop offset="100%" stop-color="#FCEFE2"/>
+    </linearGradient>
+    <linearGradient id="g-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF5E2"/>
+      <stop offset="55%" stop-color="#FFDAAC"/>
+      <stop offset="100%" stop-color="#F7B584"/>
+    </linearGradient>
+    <linearGradient id="g-sun" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFBE8"/>
+      <stop offset="100%" stop-color="#FFD88A"/>
+    </linearGradient>
+    <linearGradient id="g-big" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#DF8566"/>
+      <stop offset="100%" stop-color="#C3644B"/>
+    </linearGradient>
+    <linearGradient id="g-small" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F2AA82"/>
+      <stop offset="100%" stop-color="#DC8662"/>
+    </linearGradient>
+    <clipPath id="g-frame">
+      <rect x="256" y="246" width="512" height="428" rx="48" ry="48"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#icon-squircle)">
+    <rect width="1024" height="1024" fill="url(#g-bg)"/>
+    <rect x="20" y="20" width="984" height="984" rx="212" ry="212" fill="none" stroke="#FFF4EB" stroke-opacity="0.32" stroke-width="8"/>
+    <!-- 后方层叠相纸边缘 -->
+    <rect x="248" y="148" width="528" height="120" rx="48" ry="48" fill="#FFF6EC" fill-opacity="0.55"/>
+    <!-- 柔和投影 -->
+    <rect x="196" y="208" width="632" height="660" rx="84" ry="84" fill="#9E422E" fill-opacity="0.22"/>
+    <!-- 主体象牙白相纸 -->
+    <rect x="196" y="190" width="632" height="660" rx="84" ry="84" fill="url(#g-paper)"/>
+    <!-- 黄金时刻取景画幅 -->
+    <g clip-path="url(#g-frame)">
+      <rect x="256" y="246" width="512" height="428" fill="url(#g-sky)"/>
+      <circle cx="512" cy="420" r="168" fill="#FFFDF6" fill-opacity="0.42"/>
+      <circle cx="512" cy="420" r="96" fill="url(#g-sun)"/>
+      <!-- 一大一小相偎暖丘 -->
+      <path d="M 224 686 C 266 516, 444 484, 566 594 C 600 624, 628 656, 650 686 Z" fill="url(#g-big)"/>
+      <path d="M 468 686 C 516 568, 654 548, 766 638 L 790 686 Z" fill="url(#g-small)"/>
+      <!-- 拾光星芒 -->
+      <path d="M 678 296 C 680 314, 686 320, 704 322 C 686 324, 680 330, 678 348 C 676 330, 670 324, 652 322 C 670 320, 676 314, 678 296 Z" fill="#FFFFFF" fill-opacity="0.92"/>
+    </g>
+    <!-- 底部留白印记 -->
+    <rect x="276" y="750" width="180" height="24" rx="12" ry="12" fill="#E9CEBE"/>
+    <path d="M 728 776 C 728 776, 700 757, 700 741 C 700 732, 707 726, 715 726 C 721 726, 726 730, 728 734 C 730 730, 735 726, 741 726 C 749 726, 756 732, 756 741 C 756 757, 728 776, 728 776 Z" fill="#EA8D6E"/>
+  </g>
+</svg>

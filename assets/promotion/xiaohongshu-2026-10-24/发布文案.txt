@@ -43,4 +43,3 @@ Android 和 Windows 在同一局域网内直传，支持暂停与续传；确认
 - 实际界面截图已在项目 docs/screenshots 目录保存，使用合成测试图片。
 - 未附下载承诺、未发布的 Release 地址、私人联系方式或二维码。
 - 生成模式与逐图提示词见 generation-prompts.txt。
-
